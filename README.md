@@ -22,7 +22,6 @@
 - Ключ авторизации берётся как `Authorization Key` из [Sber Developers Studio](https://developers.sber.ru/studio).
 - Для `max_tokens` используется `limit.output` выбранной модели, если OpenCode не передал значение в запросе.
 - Сертификаты можно скачать на [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
-- Удалены приватная статья автора и лишние Markdown-файлы.
 
 ## Установка и сборка
 
@@ -65,15 +64,28 @@ OpenCode загружает его при запуске.
       "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "http://127.0.0.1:17893/v1",
-        "verifySSL": true,
-        "credentials": "ВАШ_BASE64_CLIENT_ID_CLIENT_SECRET",
-        "scope": "GIGACHAT_API_PERS"
+        "verifySSL": true
       },
       "models": {
         "GigaChat-3-Lightning": {
           "name": "GigaChat 3 Lightning",
-          "limit": { "context": 128000, "output": 8192 },
+          "limit": { "output": 8192 },
           "modalities": { "input": ["text"], "output": ["text"] }
+        },
+        "GigaChat-3-Pro": {
+          "name": "GigaChat 3 Pro",
+          "limit": { "output": 8192 },
+          "modalities": { "input": ["text"], "output": ["text"] }
+        },
+        "GigaChat-3-Ultra": {
+          "name": "GigaChat 3 Ultra",
+          "limit": { "output": 8192 },
+          "modalities": { "input": ["text"], "output": ["text"] },
+          "variants": {
+            "low": { "reasoning_effort": "low" },
+            "medium": { "reasoning_effort": "medium" },
+            "high": { "reasoning_effort": "high" }
+          }
         }
       }
     }
@@ -85,31 +97,25 @@ OpenCode загружает его при запуске.
 
 `http://127.0.0.1:17893/v1` — локальный прокси, который запускает плагин.
 Прокси отправляет запросы в `https://api.giga.chat/v1`, поэтому `baseURL` должен указывать на локальный адрес.
-Поля `credentials` и `scope` можно не задавать, если ключ уже сохранён в хранилище OpenCode или задан переменными окружения.
+Не указывайте `credentials` и `scope` в `options`: ключ добавляется через `/connect` и хранится в OpenCode.
+Если эти поля уже есть в конфиге, удалите их.
 
 Полный список моделей и параметры провайдера: [конфигурация](docs/CONFIGURATION.md).
 
 Идентификаторы моделей зависят от доступных вашему аккаунту моделей из `GET /v1/models`.
-В конфиге выше используется `GigaChat-3-Lightning` — актуальная лёгкая модель, доступная личным аккаунтам.
+В конфиге выше указаны `GigaChat-3-Lightning`, `GigaChat-3-Pro` и `GigaChat-3-Ultra` — актуальные модели, доступные личным аккаунтам.
 Плагин заменяет `GigaChat-2-Lite` на `GigaChat-2`; прежний идентификатор `GigaChat` доступен не всем аккаунтам.
 Значение `limit.output` также используется как запасной `max_tokens`, если OpenCode не передал его в запросе.
 
-### Ключ и scope
+### Ключ и подключение
 
-Возьмите ключ авторизации в [Sber Developers Studio](https://developers.sber.ru/studio) и скопируйте значение `Authorization Key` как есть. Временный `access_token` не подходит.
-Если у вас отдельно Client ID и Client Secret, выполните `npm run encode-creds` в клонированном репозитории.
-Команда создаст строку `Base64(Client_ID:Client_Secret)`.
+1. Возьмите ключ авторизации в [Sber Developers Studio](https://developers.sber.ru/studio) и скопируйте значение `Authorization Key` как есть. Временный `access_token` не подходит.
+2. Запустите OpenCode.
+3. Выполните `/connect` и выберите `GigaChat (Sberbank)` (Sber).
+4. Вставьте ключ.
+5. Откройте новый чат: уже открытые чаты не получают авторизацию и могут работать без ключа.
 
-Укажите ключ в `provider["GigaChat (Sberbank)"].options.credentials`, а подходящий scope — в `options.scope`:
-
-| Scope | Тип аккаунта |
-| --- | --- |
-| `GIGACHAT_API_PERS` | Физическое лицо |
-| `GIGACHAT_API_B2B` | Бизнес |
-| `GIGACHAT_API_CORP` | Корпоративный API |
-
-Ключ, уже сохранённый в хранилище OpenCode для `GigaChat (Sberbank)`, подхватывается автоматически.
-Также поддерживаются переменные окружения `GIGACHAT_CREDENTIALS` и `GIGACHAT_SCOPE`.
+Scope по умолчанию — `GIGACHAT_API_PERS` (физическое лицо). Для B2B и корпоративного API используется `GIGACHAT_API_B2B` и `GIGACHAT_API_CORP`; при необходимости scope задаётся через `GIGACHAT_SCOPE`.
 Плагин проверяет OAuth при первом запросе к модели.
 
 ### Запуск и проверка
@@ -183,7 +189,7 @@ OpenCode загружает его при запуске.
 
 ## Возможности и ограничения
 
-- Плагин использует один аккаунт. Ключ можно задать в конфиге, использовать сохранённый ключ OpenCode или переменные окружения.
+- Плагин использует один аккаунт. Ключ сохраняется в OpenCode через `/connect` или задаётся через `GIGACHAT_CREDENTIALS`.
 - Если до истечения OAuth-токена осталось меньше 5 минут, следующий запрос обновляет токен. Срок возвращает сервер; обычно токен действует 30 минут.
 - Одновременные запросы используют один запрос обновления токена.
 - Плагин преобразует `tools` в `functions` и передаёт один вызов функции из сообщения.

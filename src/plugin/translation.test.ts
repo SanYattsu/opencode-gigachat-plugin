@@ -487,4 +487,75 @@ describe("GigaChat Request Translator", () => {
     );
     expect(gigaRequestJson.messages[2].content).toBe('{"result":"success"}');
   });
+
+  it("should split parallel tool calls so each function result has an assistant call", async () => {
+    const openAiRequest = {
+      model: "GigaChat-3-Lightning",
+      messages: [
+        { role: "user", content: "Run two tools" },
+        {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              id: "call_1",
+              type: "function",
+              function: { name: "first_tool", arguments: "{}" },
+            },
+            {
+              id: "call_2",
+              type: "function",
+              function: { name: "second_tool", arguments: "{}" },
+            },
+          ],
+        },
+        { role: "tool", tool_call_id: "call_1", content: '{"a":1}' },
+        { role: "tool", tool_call_id: "call_2", content: '{"b":2}' },
+      ],
+    };
+
+    const gigaRequest = await translateOpenAiToGigaChat(
+      openAiRequest,
+      "mock-token",
+      true,
+      "mock-ca",
+    );
+
+    const roles = gigaRequest.messages.map((m: any) => m.role);
+    expect(roles).toEqual(["user", "assistant", "assistant", "function", "function"]);
+    expect(gigaRequest.messages[1].function_call.name).toBe(
+      getToolAlias("first_tool"),
+    );
+    expect(gigaRequest.messages[2].function_call.name).toBe(
+      getToolAlias("second_tool"),
+    );
+    expect(gigaRequest.messages[3].name).toBe(getToolAlias("first_tool"));
+    expect(gigaRequest.messages[4].name).toBe(getToolAlias("second_tool"));
+  });
+
+  it("should convert orphan tool results to user messages instead of function results", async () => {
+    const openAiRequest = {
+      model: "GigaChat-3-Lightning",
+      messages: [
+        { role: "user", content: "Continue" },
+        {
+          role: "tool",
+          tool_call_id: "missing_call",
+          content: '{"result":"stale"}',
+        },
+      ],
+    };
+
+    const gigaRequest = await translateOpenAiToGigaChat(
+      openAiRequest,
+      "mock-token",
+      true,
+      "mock-ca",
+    );
+
+    expect(gigaRequest.messages).toHaveLength(2);
+    expect(gigaRequest.messages[1].role).toBe("user");
+    expect(gigaRequest.messages[1].content).toContain('{"result":"stale"}');
+    expect(gigaRequest.messages[1].content).toContain("missing_call");
+  });
 });

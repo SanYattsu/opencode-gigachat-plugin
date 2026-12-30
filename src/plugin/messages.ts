@@ -72,19 +72,15 @@ export async function translateMessages(
     }
   }
 
+  const pendingCalls: Array<{
+    id?: string;
+    originalName?: string;
+    alias: string;
+    consumed: boolean;
+  }> = [];
+
   for (const msg of nonSystemMessages) {
-    const gigaMsg: any = { role: msg.role };
-
-    // --- Content handling ---
-    // CRITICAL: GigaChat rejects empty-string content ("") for assistant messages that have
-    // a function_call. Pass null through as null (not as ""), or omit the field entirely.
-    const hasFunctionCall = !!(
-      (msg.tool_calls &&
-        Array.isArray(msg.tool_calls) &&
-        msg.tool_calls.length > 0) ||
-      msg.function_call
-    );
-
+    // --- Function results (OpenAI "tool" / legacy "function") ---
     if (msg.role === "tool" || msg.role === "function") {
       let contentStr = "";
       if (msg.content === null || msg.content === undefined) {
@@ -99,8 +95,63 @@ export async function translateMessages(
       } else {
         contentStr = JSON.stringify(msg.content);
       }
-      gigaMsg.content = contentStr;
-    } else if (
+
+      const resolvedName =
+        msg.name ||
+        (msg.tool_call_id ? toolCallIdToName.get(msg.tool_call_id) : undefined);
+
+      let pending = msg.tool_call_id
+        ? pendingCalls.find(
+            (call) => call.id === msg.tool_call_id && !call.consumed,
+          )
+        : undefined;
+      if (!pending && resolvedName) {
+        pending = pendingCalls.find(
+          (call) =>
+            !call.consumed &&
+            call.originalName !== undefined &&
+            call.originalName === resolvedName,
+        );
+      }
+
+      if (!pending) {
+        // GigaChat rejects function results without a matching assistant
+        // function_call in history (for example after model switching or
+        // context compaction). Keep the content as a user message instead.
+        const label = resolvedName || msg.tool_call_id;
+        gigaMessages.push({
+          role: "user",
+          content: `[Tool result${label ? ` (${label})` : ""}]\n${contentStr}`,
+        });
+        continue;
+      }
+
+      pending.consumed = true;
+      const gigaMsg: any = {
+        role: "function",
+        name: pending.alias,
+        content: contentStr,
+      };
+      if (msg.functions_state_id) {
+        gigaMsg.functions_state_id = msg.functions_state_id;
+      }
+      gigaMessages.push(gigaMsg);
+      continue;
+    }
+
+    const gigaMsg: any = { role: msg.role };
+
+    // --- Content handling ---
+    // CRITICAL: GigaChat rejects empty-string content ("") for assistant messages that have
+    // a function_call. Pass null through as null (not as ""), or omit the field entirely.
+    const hasFunctionCall = !!(
+      (msg.tool_calls &&
+        Array.isArray(msg.tool_calls) &&
+        msg.tool_calls.length > 0) ||
+      msg.function_call
+    );
+
+    if (
       msg.content === null ||
       msg.content === undefined ||
       (msg.content === "" && hasFunctionCall)
@@ -150,29 +201,56 @@ export async function translateMessages(
       gigaMsg.content = hasFunctionCall ? null : "";
     }
 
-    // --- Role mapping ---
-    if (msg.role === "tool") {
-      gigaMsg.role = "function";
-    }
-
     // --- function_call mapping (assistant -> GigaChat) ---
     // IMPORTANT: GigaChat v1 API expects arguments as an OBJECT, not a JSON string.
-    if (
-      msg.tool_calls &&
-      Array.isArray(msg.tool_calls) &&
-      msg.tool_calls.length > 0
-    ) {
+    const toolCalls =
+      msg.tool_calls && Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0
+        ? msg.tool_calls
+        : null;
+
+    if (toolCalls) {
+      // GigaChat accepts one function_call per assistant message. Split parallel
+      // tool calls into separate assistant messages so every result has a match.
+      toolCalls.forEach((tc: any, index: number) => {
+        const alias = getToolAlias(tc.function?.name);
+        const callMsg: any = {
+          role: "assistant",
+          content: index === 0 ? gigaMsg.content : null,
+          function_call: {
+            name: alias,
+            arguments: parseArgumentsToObject(tc.function?.arguments),
+          },
+        };
+        if (index === 0) {
+          if (msg.functions_state_id) {
+            callMsg.functions_state_id = msg.functions_state_id;
+          }
+          if (msg.name) {
+            callMsg.name = getToolAlias(msg.name);
+          }
+        }
+        pendingCalls.push({
+          id: tc.id,
+          originalName: tc.function?.name,
+          alias,
+          consumed: false,
+        });
+        gigaMessages.push(callMsg);
+      });
+      continue;
+    }
+
+    if (msg.function_call) {
+      const alias = getToolAlias(msg.function_call.name);
       gigaMsg.function_call = {
-        name: getToolAlias(msg.tool_calls[0].function?.name),
-        arguments: parseArgumentsToObject(
-          msg.tool_calls[0].function?.arguments,
-        ),
-      };
-    } else if (msg.function_call) {
-      gigaMsg.function_call = {
-        name: getToolAlias(msg.function_call.name),
+        name: alias,
         arguments: parseArgumentsToObject(msg.function_call.arguments),
       };
+      pendingCalls.push({
+        originalName: msg.function_call.name,
+        alias,
+        consumed: false,
+      });
     }
 
     // --- functions_state_id passthrough ---
@@ -181,18 +259,7 @@ export async function translateMessages(
       gigaMsg.functions_state_id = msg.functions_state_id;
     }
 
-    // --- name field for function-result messages ---
-    // OpenAI "tool" messages have tool_call_id but NO name field.
-    // GigaChat "function" messages require the name (alias).
-    // Resolve: msg.name (if present) OR look up by tool_call_id from the pre-pass map.
-    if (msg.role === "tool" || msg.role === "function") {
-      const resolvedName =
-        msg.name ||
-        (msg.tool_call_id ? toolCallIdToName.get(msg.tool_call_id) : undefined);
-      if (resolvedName) {
-        gigaMsg.name = getToolAlias(resolvedName);
-      }
-    } else if (msg.name) {
+    if (msg.name) {
       gigaMsg.name = getToolAlias(msg.name);
     }
 

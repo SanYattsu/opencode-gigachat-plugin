@@ -22,7 +22,6 @@ The plugin starts a local OpenAI-compatible proxy on `127.0.0.1:17893`, converts
 - Credentials use the `Authorization Key` from [Sber Developers Studio](https://developers.sber.ru/studio).
 - `max_tokens` falls back to the selected model's `limit.output` when OpenCode does not send it.
 - Certificates can be downloaded from [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
-- Removed the author's private article and extra Markdown files.
 
 ## Installation and Build
 
@@ -65,15 +64,28 @@ Working configuration:
       "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "http://127.0.0.1:17893/v1",
-        "verifySSL": true,
-        "credentials": "YOUR_BASE64_CLIENT_ID_CLIENT_SECRET",
-        "scope": "GIGACHAT_API_PERS"
+        "verifySSL": true
       },
       "models": {
         "GigaChat-3-Lightning": {
           "name": "GigaChat 3 Lightning",
-          "limit": { "context": 128000, "output": 8192 },
+          "limit": { "output": 8192 },
           "modalities": { "input": ["text"], "output": ["text"] }
+        },
+        "GigaChat-3-Pro": {
+          "name": "GigaChat 3 Pro",
+          "limit": { "output": 8192 },
+          "modalities": { "input": ["text"], "output": ["text"] }
+        },
+        "GigaChat-3-Ultra": {
+          "name": "GigaChat 3 Ultra",
+          "limit": { "output": 8192 },
+          "modalities": { "input": ["text"], "output": ["text"] },
+          "variants": {
+            "low": { "reasoning_effort": "low" },
+            "medium": { "reasoning_effort": "medium" },
+            "high": { "reasoning_effort": "high" }
+          }
         }
       }
     }
@@ -85,31 +97,25 @@ If the file contains other settings, keep them. Add only the provider entry.
 
 `http://127.0.0.1:17893/v1` is the local proxy started by the plugin.
 The proxy sends requests to `https://api.giga.chat/v1`, so keep `baseURL` on the local address.
-You can omit `credentials` and `scope` if the key is already stored in the OpenCode auth store or set through environment variables.
+Do not put `credentials` or `scope` in `options`: the key is added through `/connect` and stored by OpenCode.
+If those fields are already in the config, remove them.
 
 For all model entries and provider options, see [Configuration](docs/CONFIGURATION.md).
 
 Model IDs depend on the models available to your account from `GET /v1/models`.
-The configuration above uses `GigaChat-3-Lightning`, the latest lightweight model available to personal accounts.
+The configuration above lists `GigaChat-3-Lightning`, `GigaChat-3-Pro`, and `GigaChat-3-Ultra`, the current models available to personal accounts.
 The plugin maps `GigaChat-2-Lite` to `GigaChat-2`; the legacy `GigaChat` ID is not available to every account.
 `limit.output` is also used as the fallback `max_tokens` value when OpenCode does not send one.
 
-### Credentials and scope
+### Credentials and connecting
 
-Get the authorization key in [Sber Developers Studio](https://developers.sber.ru/studio) and copy the `Authorization Key` value as-is. A temporary `access_token` does not work.
-If you have separate Client ID and Client Secret values, run `npm run encode-creds` in a cloned repository.
-The command creates the `Base64(Client_ID:Client_Secret)` string.
+1. Get the authorization key in [Sber Developers Studio](https://developers.sber.ru/studio) and copy the `Authorization Key` value as-is. A temporary `access_token` does not work.
+2. Start OpenCode.
+3. Run `/connect` and select `GigaChat (Sberbank)` (Sber).
+4. Paste the key.
+5. Open a new chat: already open chats do not pick up the auth.
 
-Put the key in `provider["GigaChat (Sberbank)"].options.credentials` and the matching scope in `options.scope`:
-
-| Scope | Account type |
-| --- | --- |
-| `GIGACHAT_API_PERS` | Individual |
-| `GIGACHAT_API_B2B` | Business |
-| `GIGACHAT_API_CORP` | Corporate API |
-
-A key already stored in the OpenCode auth store for `GigaChat (Sberbank)` is picked up automatically.
-Environment variables `GIGACHAT_CREDENTIALS` and `GIGACHAT_SCOPE` are also supported as a fallback.
+The default scope is `GIGACHAT_API_PERS` (individual). For B2B and corporate API use `GIGACHAT_API_B2B` and `GIGACHAT_API_CORP`; set the scope through `GIGACHAT_SCOPE` when needed.
 The plugin validates OAuth on the first model request.
 
 ### Start and test
@@ -183,7 +189,7 @@ Builds and updates replace changes to generated files.
 
 ## Features and limits
 
-- The plugin uses one account. You can put the key in the configuration, use an existing OpenCode stored credential, or use environment variables.
+- The plugin uses one account. The key is stored in OpenCode through `/connect` or set through `GIGACHAT_CREDENTIALS`.
 - If the OAuth token expires in less than 5 minutes, the next request refreshes it. The server supplies the expiration time; tokens normally last 30 minutes.
 - Concurrent requests share one token refresh request.
 - The plugin converts `tools` to `functions` and sends one function call from a message.
@@ -195,7 +201,7 @@ Model IDs depend on your account; use the IDs returned by `GET /v1/models`.
 A personal account test returned `GigaChat-2`, `GigaChat-2-Pro`, `GigaChat-2-Max`, `GigaChat-3-Lightning`, `GigaChat-3-Pro`, and `GigaChat-3-Ultra`.
 The plugin maps `GigaChat-2-Lite` to `GigaChat-2`.
 
-Set context limits, output limits, and image support with the [configuration example](docs/CONFIGURATION.md).
+Set output limits and image support with the [configuration example](docs/CONFIGURATION.md).
 
 ## Certificates
 

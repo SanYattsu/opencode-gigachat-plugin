@@ -33,13 +33,11 @@ export GIGACHAT_VERIFY_SSL="false"
 
 Ключ отсутствует в настройках провайдера, хранилище OpenCode и переменных окружения.
 
-1. Возьмите `Authorization Key` в [Sber Developers Studio](https://developers.sber.ru/studio) и добавьте его в `provider["GigaChat (Sberbank)"].options.credentials`, а `scope` — в `opencode.json`.
-2. Или задайте `GIGACHAT_CREDENTIALS` и `GIGACHAT_SCOPE`.
-3. Если у вас отдельно Client ID и Client Secret, создайте ключ в клонированном репозитории:
-
-   ```bash
-   npm run encode-creds
-   ```
+1. Возьмите `Authorization Key` в [Sber Developers Studio](https://developers.sber.ru/studio).
+2. Запустите OpenCode, выполните `/connect`, выберите `GigaChat (Sberbank)` (Sber) и вставьте ключ.
+3. Откройте новый чат: уже открытые чаты не получают авторизацию.
+4. Удалите `credentials` и `scope` из `options` в `opencode.json`, если они там есть: они ломают подключение.
+5. Как запасной вариант задайте `GIGACHAT_CREDENTIALS` и `GIGACHAT_SCOPE`.
 
 ## HTTP 401 или 403 при OAuth
 

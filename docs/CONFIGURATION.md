@@ -22,24 +22,22 @@ OpenCode также поддерживает конфиг в папке прое
       "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "http://127.0.0.1:17893/v1",
-        "verifySSL": true,
-        "credentials": "YOUR_BASE64_CLIENT_ID_CLIENT_SECRET",
-        "scope": "GIGACHAT_API_PERS"
+        "verifySSL": true
       },
       "models": {
         "GigaChat-3-Lightning": {
           "name": "GigaChat 3 Lightning",
-          "limit": { "context": 128000, "output": 8192 },
+          "limit": { "output": 8192 },
           "modalities": { "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Pro": {
           "name": "GigaChat 3 Pro",
-          "limit": { "context": 128000, "output": 8192 },
+          "limit": { "output": 8192 },
           "modalities": { "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Ultra": {
           "name": "GigaChat 3 Ultra",
-          "limit": { "context": 128000, "output": 8192 },
+          "limit": { "output": 8192 },
           "modalities": { "input": ["text"], "output": ["text"] },
           "variants": {
             "low": { "reasoning_effort": "low" },
@@ -68,36 +66,30 @@ OpenCode также поддерживает конфиг в папке прое
 | Параметр | Назначение |
 | --- | --- |
 | `baseURL` | Адрес локального прокси плагина: `http://127.0.0.1:17893/v1` |
-| `credentials` | Необязательный ключ `Base64(Client_ID:Client_Secret)` |
-| `scope` | Scope аккаунта: `GIGACHAT_API_PERS`, `GIGACHAT_API_B2B` или `GIGACHAT_API_CORP` |
 | `verifySSL` | Проверка TLS; по умолчанию `true` |
 | `caBundle` | Абсолютный путь к своему PEM-файлу с CA-сертификатами |
+
+Не указывайте `credentials` и `scope` в `options`: они ломают подключение. Ключ добавляется через `/connect` и хранится в OpenCode.
 
 `GIGACHAT_API_PERS` используется для личных аккаунтов.
 `GIGACHAT_API_B2B` используется для B2B-аккаунтов.
 `GIGACHAT_API_CORP` используется для корпоративного API.
-Выберите scope, который указан для вашего ключа в кабинете Сбера.
+Scope по умолчанию — `GIGACHAT_API_PERS`; для B2B и корпоративного API задайте `GIGACHAT_SCOPE`.
 
 Плагин запускает локальный OpenAI-совместимый прокси на `http://127.0.0.1:17893/v1` и отправляет запросы в `https://api.giga.chat/v1`.
 Прокси сохраняет путь и параметры URL, включая `/chat/completions`, `/files` и `/models`.
 Поле `baseURL` должно указывать на локальный прокси, иначе запросы OpenCode не попадут в плагин.
 
-## Ключ в конфиге
+## Ключ через `/connect`
 
 1. Получите ключ авторизации в кабинете Sber Developers: [https://developers.sber.ru/studio](https://developers.sber.ru/studio).
-2. Скопируйте значение поля `Authorization Key` как есть в `options.credentials`.
-3. Укажите соответствующий `options.scope`.
+2. Скопируйте значение поля `Authorization Key` как есть.
+3. Запустите OpenCode и выполните `/connect`.
+4. Выберите `GigaChat (Sberbank)` (Sber).
+5. Вставьте ключ.
+6. Откройте новый чат: уже открытые чаты не получают авторизацию.
 
-Если у вас отдельно Client ID и Client Secret, выполните в клонированном репозитории:
-
-```bash
-npm run encode-creds
-```
-
-Команда выведет строку `Base64(Client_ID:Client_Secret)`.
-
-Ключ, уже сохранённый в хранилище OpenCode для `GigaChat (Sberbank)`, подхватывается автоматически.
-Поля `credentials` и `scope` в этом случае можно не задавать.
+Ключ сохраняется в хранилище OpenCode и подхватывается плагином автоматически.
 Плагин проверяет OAuth при первом запросе к модели.
 
 ## Ключ в переменных окружения
