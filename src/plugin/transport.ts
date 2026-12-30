@@ -7,6 +7,7 @@ import { headersToRecord, removeHeaderCaseInsensitive } from "./routing.js";
 import { translateGigaChatToOpenAi } from "./responses.js";
 import { translateSseStream } from "./stream.js";
 import { translateOpenAiToGigaChat } from "./translation.js";
+import { requestTools } from "./tools.js";
 
 export interface ConnectionSettings {
   token: string;
@@ -216,17 +217,27 @@ export async function sendChatRequest(
 ): Promise<Response> {
   const chatUrl = new URL(url);
   chatUrl.pathname = chatUrl.pathname.replace(/\/$/, "");
+  const input = bodyText ? JSON.parse(bodyText) : {};
   const body = await translateOpenAiToGigaChat(
-    bodyText ? JSON.parse(bodyText) : {},
+    input,
     settings.token,
     settings.verifySsl,
     settings.caBundle,
     {
       filesUrl: new URL("../files", chatUrl).href,
+      runUpload: async (send) => {
+        const release = await requestQueue.acquire(concurrencyLimit(settings.scope), settings.signal);
+        try {
+          return await withRateLimitRetry(send, settings.signal);
+        } finally {
+          release();
+        }
+      },
       headers: settings.headers,
       signal: settings.signal,
     },
   );
+  const tools = requestTools(input, body.function_call);
   settings.signal?.throwIfAborted();
   const options = connectionOptions(settings);
   removeHeaderCaseInsensitive(options.headers, "content-type");
@@ -248,7 +259,7 @@ export async function sendChatRequest(
         settings.signal,
       );
       releaseOnStreamEnd(response.data, release);
-      return new Response(translateSseStream(response.data), {
+      return new Response(translateSseStream(response.data, tools), {
         headers: {
           "Content-Type": "text/event-stream",
           "Cache-Control": "no-cache",
@@ -265,7 +276,7 @@ export async function sendChatRequest(
       () => axios.post(url, body, { ...options, headers }),
       settings.signal,
     );
-    return Response.json(translateGigaChatToOpenAi(response.data));
+    return Response.json(translateGigaChatToOpenAi(response.data, tools));
   } finally {
     release();
   }

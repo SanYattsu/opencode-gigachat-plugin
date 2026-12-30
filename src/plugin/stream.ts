@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
-import { translateStreamChunk } from "./responses.js";
+import { translateStreamChunk, type PendingCalls } from "./responses.js";
+import type { ToolRegistry } from "./tools.js";
 
 export function translateSseStream(
   source: Readable,
+  tools: ToolRegistry = new Map(),
 ): ReadableStream<Uint8Array> {
   const decoder = new StringDecoder("utf8");
   const encoder = new TextEncoder();
-  const toolCallIds = new Map<string, string>();
+  const pending: PendingCalls = new Map();
   const fallback = {
     id: `chatcmp-${randomUUID()}`,
     created: Math.floor(Date.now() / 1000),
@@ -19,6 +21,13 @@ export function translateSseStream(
 
   return new ReadableStream({
     start(controller) {
+      const fail = (message: string) => {
+        const error = JSON.stringify({ error: { message } });
+        controller.enqueue(encoder.encode(`data: ${error}\n\ndata: [DONE]\n\n`));
+        closed = true;
+        controller.close();
+        source.destroy();
+      };
       const emitEvent = () => {
         if (!eventLines.length || closed) return;
         const lines = eventLines;
@@ -29,20 +38,27 @@ export function translateSseStream(
           .join("\n");
         let output = `${lines.join("\n")}\n\n`;
         if (data === "[DONE]") {
+          if (pending.size) return fail("GigaChat stream ended with an incomplete tool call");
           output = "data: [DONE]\n\n";
         } else if (data) {
+          let payload;
           try {
-            const payload = JSON.parse(data);
-            if (payload && Array.isArray(payload.choices)) {
+            payload = JSON.parse(data);
+          } catch {
+            // Preserve non-JSON server diagnostics.
+          }
+          if (Array.isArray(payload?.choices)) {
+            try {
               const translated = translateStreamChunk(
                 payload,
-                toolCallIds,
+                pending,
                 fallback,
+                tools,
               );
               output = `data: ${JSON.stringify(translated)}\n\n`;
+            } catch (error) {
+              return fail(error instanceof Error ? error.message : "Invalid tool call");
             }
-          } catch {
-            // Preserve complete events for malformed JSON and server diagnostics.
           }
         }
         controller.enqueue(encoder.encode(output));
@@ -66,8 +82,11 @@ export function translateSseStream(
         if (closed) return;
         buffer += decoder.end();
         consumeLines();
+        if (closed) return;
         if (buffer) eventLines.push(buffer.replace(/\r$/, ""));
         emitEvent();
+        if (closed) return;
+        if (pending.size) return fail("GigaChat stream ended with an incomplete tool call");
         closed = true;
         controller.close();
       });

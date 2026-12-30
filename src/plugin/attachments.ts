@@ -10,6 +10,7 @@ export interface AttachmentOptions {
   filesUrl?: string;
   headers?: HeadersInit;
   signal?: AbortSignal;
+  runUpload?: (send: () => Promise<string>) => Promise<string>;
 }
 // Uploads base64 image data to GigaChat /files endpoint and returns file_id
 export async function uploadBase64File(
@@ -40,13 +41,6 @@ export async function uploadBase64File(
 
   const tempFileName = `upload_${Date.now()}.${ext}`;
 
-  const form = new FormData();
-  form.append("file", buffer, {
-    filename: tempFileName,
-    contentType: mimeType,
-  });
-  form.append("purpose", "general");
-
   const customHeaders = headersToRecord(options.headers);
   for (const name of [
     "authorization",
@@ -56,21 +50,22 @@ export async function uploadBase64File(
   ]) {
     removeHeaderCaseInsensitive(customHeaders, name);
   }
-  const headers = {
-    ...customHeaders,
-    ...form.getHeaders(),
-    Authorization: `Bearer ${token}`,
-    RqUID: randomUUID(),
-  };
-
   const httpsAgent = getHttpsAgent(verifySsl, caBundle);
 
-  try {
+  const send = async () => {
+    const form = new FormData();
+    form.append("file", buffer, { filename: tempFileName, contentType: mimeType });
+    form.append("purpose", "general");
     const response = await axios.post(
       options.filesUrl ?? GIGACHAT_FILES_URL,
       form,
       {
-        headers,
+        headers: {
+          ...customHeaders,
+          ...form.getHeaders(),
+          Authorization: `Bearer ${token}`,
+          RqUID: randomUUID(),
+        },
         httpsAgent,
         timeout: 30000,
         signal: options.signal,
@@ -80,6 +75,9 @@ export async function uploadBase64File(
       throw new Error("No file ID returned in GigaChat upload response");
     }
     return response.data.id;
+  };
+  try {
+    return await (options.runUpload ? options.runUpload(send) : send());
   } catch (err: unknown) {
     throw sanitizeError(err);
   }

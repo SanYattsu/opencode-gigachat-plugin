@@ -52,17 +52,17 @@ OpenCode загружает его при запуске.
 ### Настройка конфигурации
 
 1. Откройте `~/.config/opencode/opencode.json`. Если файла нет, создайте его.
-2. Добавьте провайдера `GigaChat (Sberbank)` в раздел `provider`.
+2. Добавьте провайдера `GigaChat (Sberbank)` в раздел `providers`. Плагин также читает глобальный `opencode.jsonc` и выбирает его, если существуют оба файла.
 
 Рабочий конфиг:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
+  "providers": {
     "GigaChat (Sberbank)": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
         "baseURL": "http://127.0.0.1:17893/v1",
         "verifySSL": true,
         "maxConcurrentRequests": 1
@@ -71,22 +71,22 @@ OpenCode загружает его при запуске.
         "GigaChat-3-Lightning": {
           "name": "GigaChat 3 Lightning",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Pro": {
           "name": "GigaChat 3 Pro",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Ultra": {
           "name": "GigaChat 3 Ultra",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] },
-          "variants": {
-            "low": { "reasoning_effort": "low" },
-            "medium": { "reasoning_effort": "medium" },
-            "high": { "reasoning_effort": "high" }
-          }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "variants": [
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "medium", "body": { "reasoning_effort": "medium" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } }
+          ]
         }
       }
     }
@@ -98,7 +98,8 @@ OpenCode загружает его при запуске.
 
 `http://127.0.0.1:17893/v1` — локальный прокси, который запускает плагин.
 Прокси отправляет запросы в `https://api.giga.chat/v1`, поэтому `baseURL` должен указывать на локальный адрес.
-Не указывайте `credentials` и `scope` в `options`: ключ добавляется через `/connect` и хранится в OpenCode.
+Хук `http.request` в OpenCode V2 автоматически авторизует запросы к прокси. Прямые запросы без авторизации получают ответ 401. Прокси принимает `POST /v1/chat/completions`, `POST /v1/files` и `GET /v1/models` с ограничением размера запроса 32 МиБ.
+Не указывайте `credentials` и `scope` в `settings`: ключ добавляется через `/connect` и хранится в OpenCode.
 Если эти поля уже есть в конфиге, удалите их.
 `maxConcurrentRequests` задаёт максимум одновременных запросов к GigaChat: `1` для личного аккаунта, `10` для B2B/CORP.
 
@@ -211,7 +212,7 @@ Scope по умолчанию — `GIGACHAT_API_PERS` (физическое ли
 Плагин читает CA-бандл по заданному пути. Если файла нет, он использует встроенные сертификаты Минцифры.
 Сертификаты Russian Trusted Root CA и Sub CA можно скачать на странице [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
 
-Если нужен другой бандл, задайте абсолютный путь в `options.caBundle` или `GIGACHAT_CA_BUNDLE_FILE`.
+Если нужен другой бандл, задайте абсолютный путь в `settings.caBundle` или `GIGACHAT_CA_BUNDLE_FILE`.
 Для корпоративного прокси включите его CA-сертификат в бандл вместе с сертификатами Минцифры.
 
 Бандл Минцифры также можно подготовить командами:

@@ -19,8 +19,10 @@ export const GigaCodeConnectorPlugin = {
     const config = loadProviderConfig();
     setModelOutputLimits(config.outputLimits);
     setMaxConcurrentRequests(config.maxConcurrentRequests);
-    const manager = await startLocalProxy(authManager);
-    await configureAuthManager(manager, ctx, config.options);
+    if (!ctx.session) throw new Error("GigaChat requires OpenCode V2 HTTP request hooks");
+    const proxy = await startLocalProxy(authManager);
+    await configureAuthManager(proxy.authManager, ctx, config.options, config.providerID);
+    await ctx.session.hook("http.request", ({ request }) => proxy.authorize(request));
     logger.log("GigaChat plugin initialized.");
   },
 };

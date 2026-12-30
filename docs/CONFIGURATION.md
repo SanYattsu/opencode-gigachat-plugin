@@ -6,10 +6,10 @@
 ## Файл конфигурации
 
 Глобальный файл: `~/.config/opencode/opencode.json`.
-OpenCode также поддерживает конфиг в папке проекта.
+Если существует `~/.config/opencode/opencode.jsonc`, плагин читает его вместо `opencode.json`. Параметры общего прокси задаются в глобальном конфиге.
 
 1. Откройте конфиг.
-2. Добавьте запись `GigaChat (Sberbank)` в раздел `provider`.
+2. Добавьте запись `GigaChat (Sberbank)` в раздел `providers`.
 3. Сохраните остальные настройки файла.
 
 Рабочий пример для OpenCode V2 с актуальными моделями GigaChat-3:
@@ -17,10 +17,10 @@ OpenCode также поддерживает конфиг в папке прое
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
+  "providers": {
     "GigaChat (Sberbank)": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
         "baseURL": "http://127.0.0.1:17893/v1",
         "verifySSL": true,
         "maxConcurrentRequests": 1
@@ -29,22 +29,22 @@ OpenCode также поддерживает конфиг в папке прое
         "GigaChat-3-Lightning": {
           "name": "GigaChat 3 Lightning",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Pro": {
           "name": "GigaChat 3 Pro",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Ultra": {
           "name": "GigaChat 3 Ultra",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] },
-          "variants": {
-            "low": { "reasoning_effort": "low" },
-            "medium": { "reasoning_effort": "medium" },
-            "high": { "reasoning_effort": "high" }
-          }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "variants": [
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "medium", "body": { "reasoning_effort": "medium" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } }
+          ]
         }
       }
     }
@@ -62,7 +62,7 @@ OpenCode также поддерживает конфиг в папке прое
 
 ## Параметры провайдера
 
-Параметры находятся в `provider["GigaChat (Sberbank)"].options`.
+Параметры находятся в `providers["GigaChat (Sberbank)"].settings`. Плагин также читает прежний формат `provider["GigaChat (Sberbank)"].options`.
 
 | Параметр | Назначение |
 | --- | --- |
@@ -71,16 +71,16 @@ OpenCode также поддерживает конфиг в папке прое
 | `caBundle` | Абсолютный путь к своему PEM-файлу с CA-сертификатами |
 | `maxConcurrentRequests` | Максимум одновременных запросов: по умолчанию `1` для PERS, `10` для B2B/CORP |
 
-Не указывайте `credentials` и `scope` в `options`: они ломают подключение. Ключ добавляется через `/connect` и хранится в OpenCode.
+Ключ добавляется через `/connect` и хранится в OpenCode. Не указывайте `credentials` и `scope` в `settings`.
 
 `GIGACHAT_API_PERS` используется для личных аккаунтов.
 `GIGACHAT_API_B2B` используется для B2B-аккаунтов.
 `GIGACHAT_API_CORP` используется для корпоративного API.
 Scope по умолчанию — `GIGACHAT_API_PERS`; для B2B и корпоративного API задайте `GIGACHAT_SCOPE`.
-Для аккаунтов B2B и CORP лимит одновременных запросов — 10. При необходимости его можно явно задать в `options.maxConcurrentRequests`; переменная окружения `GIGACHAT_MAX_CONCURRENT_REQUESTS` используется как запасной вариант.
+Для аккаунтов B2B и CORP лимит одновременных запросов — 10. При необходимости его можно явно задать в `settings.maxConcurrentRequests`; переменная окружения `GIGACHAT_MAX_CONCURRENT_REQUESTS` используется как запасной вариант.
 
 Плагин запускает локальный OpenAI-совместимый прокси на `http://127.0.0.1:17893/v1` и отправляет запросы в `https://api.giga.chat/v1`.
-Прокси сохраняет путь и параметры URL, включая `/chat/completions`, `/files` и `/models`.
+Хук `http.request` в OpenCode V2 автоматически передаёт временный токен прокси. Прокси принимает только `POST /v1/chat/completions`, `POST /v1/files` и `GET /v1/models`. Лимит тела запроса — 32 МиБ.
 Поле `baseURL` должно указывать на локальный прокси, иначе запросы OpenCode не попадут в плагин.
 
 ## Ключ через `/connect`

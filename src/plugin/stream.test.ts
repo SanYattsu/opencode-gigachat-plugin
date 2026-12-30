@@ -1,7 +1,9 @@
 import { PassThrough, Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { translateSseStream } from "./stream.js";
-import { getToolAlias } from "./tools.js";
+import { getToolAlias, requestTools } from "./tools.js";
+
+const executeTools = requestTools({ functions: [{ name: "execute" }] });
 
 function event(delta: object, finishReason: string | null = null): string {
   return `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`;
@@ -22,7 +24,7 @@ describe("SSE translation", () => {
     expect(result).not.toContain("�");
   });
 
-  it("preserves tool names and call IDs across chunks, isolating concurrent streams", async () => {
+  it("emits the final argument snapshot once and isolates concurrent streams", async () => {
     const alias = getToolAlias("mcp/server.tool");
     const body =
       event({
@@ -35,7 +37,7 @@ describe("SSE translation", () => {
       );
     const run = async () => {
       const text = await new Response(
-        translateSseStream(Readable.from([body])),
+        translateSseStream(Readable.from([body]), requestTools({ functions: [{ name: "mcp/server.tool" }] })),
       ).text();
       return text
         .split("\n")
@@ -43,10 +45,12 @@ describe("SSE translation", () => {
         .map((line) => JSON.parse(line.slice(6)));
     };
     const [first, second] = await Promise.all([run(), run()]);
-    const call = first[0].choices[0].delta.tool_calls[0];
+    const call = first[1].choices[0].delta.tool_calls[0];
     expect(call.function.name).toBe("mcp/server.tool");
-    expect(call.id).toBe(first[1].choices[0].delta.tool_calls[0].id);
-    expect(call.id).not.toBe(second[0].choices[0].delta.tool_calls[0].id);
+    const args = first.flatMap((chunk) => chunk.choices[0].delta.tool_calls ?? [])
+      .map((item) => item.function.arguments).join("");
+    expect(JSON.parse(args)).toEqual({ value: 2 });
+    expect(call.id).not.toBe(second[1].choices[0].delta.tool_calls[0].id);
     expect(first[0].choices[0].delta.functions_state_id).toBe("state");
     expect(first[1].choices[0].finish_reason).toBe("tool_calls");
   });
@@ -123,7 +127,8 @@ describe("SSE translation", () => {
         "function_call",
       ),
     ]);
-    const text = await new Response(translateSseStream(source)).text();
+    const tools = requestTools({ functions: [{ name: "completion_tool" }] });
+    const text = await new Response(translateSseStream(source, tools)).text();
     const chunks = text
       .split("\n")
       .filter((line) => line.startsWith("data: "))
@@ -131,5 +136,33 @@ describe("SSE translation", () => {
     expect(chunks[0].id).toBe(chunks[1].id);
     expect(chunks[0].choices[0].finish_reason).toBeNull();
     expect(chunks[1].choices[0].finish_reason).toBe("tool_calls");
+  });
+
+  it("joins argument fragments and preserves usage-only events", async () => {
+    const source = Readable.from([
+      event({ function_call: { name: "execute", arguments: '{"js":' } }),
+      event({ function_call: { arguments: '"return 1"}' } }),
+      event({}, "function_call"),
+      'data: {"choices":[],"usage":{"total_tokens":19}}\n\n',
+    ]);
+    const text = await new Response(translateSseStream(source, executeTools)).text();
+    const chunks = text.trim().split("\n\n").map((line) => JSON.parse(line.slice(6)));
+    expect(JSON.parse(chunks[2].choices[0].delta.tool_calls[0].function.arguments)).toEqual({ js: "return 1" });
+    expect(chunks[3].usage.total_tokens).toBe(19);
+  });
+
+  it("rejects undeclared calls without forwarding their payload", async () => {
+    const source = Readable.from([event({ function_call: { name: "unknown", arguments: {} } }, "function_call")]);
+    const text = await new Response(translateSseStream(source)).text();
+    expect(text).toContain("outside the request");
+    expect(text).not.toContain("unknown");
+  });
+
+  it.each(["", "data: [DONE]\n\n"])("reports a missing call finish marker (%j)", async (end) => {
+    const source = Readable.from([event({ function_call: { name: "execute", arguments: "{" } }) + end]);
+    const stream = translateSseStream(source, executeTools);
+    const text = await new Response(stream).text();
+    expect(text).toContain("incomplete tool call");
+    expect(text).not.toContain("tool_calls");
   });
 });

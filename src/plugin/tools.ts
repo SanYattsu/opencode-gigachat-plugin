@@ -1,25 +1,43 @@
-// Tool Name Sanitization and Mapping (to satisfy GigaChat's strict alphanumeric/letter-only requirements)
-const toolNameMap = new Map<string, string>();
-const originalToAliasMap = new Map<string, string>();
-let toolCounter = 0;
+import { createHash } from "node:crypto";
 
 export function getToolAlias(originalName: string | undefined | null): string {
   if (!originalName) return "";
 
-  if (originalToAliasMap.has(originalName)) {
-    return originalToAliasMap.get(originalName)!;
+  if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(originalName) && !originalName.startsWith("giga_")) {
+    return originalName;
   }
-
-  toolCounter++;
-  const alias = `tool_${toolCounter}`;
-  toolNameMap.set(alias, originalName);
-  originalToAliasMap.set(originalName, alias);
-  return alias;
+  return `giga_${createHash("sha256").update(originalName).digest("hex").slice(0, 32)}`;
 }
 
-export function getOriginalToolName(alias: string | undefined | null): string {
-  if (!alias) return "";
-  return toolNameMap.get(alias) || alias;
+interface ToolDefinition {
+  name: string;
+  parameters?: { required?: string[] };
+}
+
+export type ToolRegistry = ReadonlyMap<string, ToolDefinition>;
+
+export function requestTools(
+  input: { tools?: { function: ToolDefinition }[]; functions?: ToolDefinition[] },
+  choice?: string | { name: string },
+): ToolRegistry {
+  const tools = new Map<string, ToolDefinition>();
+  if (choice === "none") return tools;
+  const declared = input.tools?.map((tool) => tool.function) ?? input.functions ?? [];
+  for (const fn of declared) {
+    const alias = getToolAlias(fn.name);
+    if (typeof choice === "object" && choice.name !== alias) continue;
+    tools.set(alias, fn);
+  }
+  return tools;
+}
+
+export function getOriginalToolName(alias: string, tools: ToolRegistry, args: object): string {
+  const fn = tools.get(alias);
+  if (!fn) throw new Error("GigaChat returned a tool outside the request's tool list");
+  if (fn.parameters?.required?.some((key) => !Object.hasOwn(args, key))) {
+    throw new Error("GigaChat omitted required tool arguments");
+  }
+  return fn.name;
 }
 
 /**

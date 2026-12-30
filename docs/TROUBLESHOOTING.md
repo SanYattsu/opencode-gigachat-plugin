@@ -11,7 +11,7 @@ Node.js может не доверять сертификатам шлюза С�
 Плагин использует внешний CA-бандл или встроенные сертификаты Минцифры.
 Сертификаты Russian Trusted Root CA и Sub CA можно скачать на странице [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
 
-1. Проверьте абсолютный путь в `options.caBundle` и `GIGACHAT_CA_BUNDLE_FILE`.
+1. Проверьте абсолютный путь в `settings.caBundle` и `GIGACHAT_CA_BUNDLE_FILE`.
 2. Проверьте содержимое файла `~/.config/opencode/certs/russian_trusted_root_ca.pem`, если он существует.
 3. Если внешний файл неверный, замените его или уберите этот файл для использования встроенных сертификатов.
 4. Если корпоративный прокси подменяет сертификаты, добавьте его CA-сертификат к бандлу Минцифры.
@@ -36,7 +36,7 @@ export GIGACHAT_VERIFY_SSL="false"
 1. Возьмите `Authorization Key` в [Sber Developers Studio](https://developers.sber.ru/studio).
 2. Запустите OpenCode, выполните `/connect`, выберите `GigaChat (Sberbank)` (Sber) и вставьте ключ.
 3. Откройте новый чат: уже открытые чаты не получают авторизацию.
-4. Удалите `credentials` и `scope` из `options` в `opencode.json`, если они там есть: они ломают подключение.
+4. Удалите `credentials` и `scope` из `settings` в конфигурации провайдера, если они там есть.
 5. Как запасной вариант задайте `GIGACHAT_CREDENTIALS` и `GIGACHAT_SCOPE`.
 
 ## HTTP 401 или 403 при OAuth
@@ -72,7 +72,7 @@ curl --location --request POST 'https://ngw.devices.sberbank.ru:9443/api/v2/oaut
 
 Сообщение: `Request failed with status code 403`, в теле ответа HTML `403 Forbidden`.
 
-Проверьте, что `options.baseURL` указывает на локальный прокси `http://127.0.0.1:17893/v1`, а не на внешний адрес напрямую.
+Проверьте, что `settings.baseURL` указывает на локальный прокси `http://127.0.0.1:17893/v1`. Для авторизации нужен хук `http.request` в OpenCode V2 и нативный провайдер `@opencode/ai/providers/openai-compatible`. Прямые запросы без токена прокси получают ответ 401.
 Локальный прокси сам удаляет служебные заголовки перед запросом к GigaChat.
 
 ## HTTP 404 No such model

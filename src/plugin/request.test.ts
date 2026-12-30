@@ -131,7 +131,7 @@ describe("Global Fetch Interceptor", () => {
     expect(responseJson.choices[0].message.content).toBe("custom proxy");
   });
 
-  it("should keep a stable tool call id across streaming chunks", async () => {
+  it("emits one complete tool call for streamed argument snapshots", async () => {
     const alias = getToolAlias("stream_tool");
     const stream = Readable.from([
       `data: ${JSON.stringify({
@@ -186,6 +186,7 @@ describe("Global Fetch Interceptor", () => {
           model: "GigaChat-Max",
           stream: true,
           messages: [{ role: "user", content: "stream a tool call" }],
+          tools: [{ type: "function", function: { name: "stream_tool" } }],
         }),
       },
     );
@@ -195,11 +196,11 @@ describe("Global Fetch Interceptor", () => {
       .split("\n")
       .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
       .map((line) => JSON.parse(line.slice(6)));
-    const firstCall = jsonLines[0].choices[0].delta.tool_calls[0];
+    expect(jsonLines[0].choices[0].delta.tool_calls).toBeUndefined();
     const secondCall = jsonLines[1].choices[0].delta.tool_calls[0];
 
-    expect(firstCall.id).toBe(secondCall.id);
-    expect(firstCall.function.name).toBe("stream_tool");
+    expect(JSON.parse(secondCall.function.arguments)).toEqual({ value: "two" });
+    expect(secondCall.function.name).toBe("stream_tool");
     expect(jsonLines[0].choices[0].delta.functions_state_id).toBe("state-1");
     expect(jsonLines[1].choices[0].finish_reason).toBe("tool_calls");
   });

@@ -7,9 +7,36 @@ import {
   translateGigaChatToOpenAi,
 } from "./request.js";
 import { BUILTIN_CA_BUNDLE } from "../gigacode/certs.js";
-import { sanitizeFunctionParameters, stringifyArguments } from "./tools.js";
+import { requestTools, sanitizeFunctionParameters, stringifyArguments } from "./tools.js";
+
+const executeTools = requestTools({
+  functions: [{ name: "execute", parameters: { required: ["js"] } }],
+});
 
 describe("GigaChat Request Translator", () => {
+  it("does not execute truncated calls", () => {
+    const response = translateGigaChatToOpenAi({
+      choices: [{
+        finish_reason: "length",
+        message: { function_call: { name: "execute", arguments: "{" } },
+      }],
+    }, executeTools);
+    expect(response.choices[0].finish_reason).toBe("length");
+    expect(response.choices[0].message.tool_calls).toBeUndefined();
+  });
+
+  it.each(["{", "[]", "null"])("rejects malformed tool arguments (%s)", (args) => {
+    expect(() => translateGigaChatToOpenAi({
+      choices: [{ message: { function_call: { name: "execute", arguments: args } } }],
+    }, executeTools)).toThrow(/JSON/);
+  });
+
+  it("uses the supplied schema to reject missing required arguments", () => {
+    expect(() => translateGigaChatToOpenAi({
+      choices: [{ message: { function_call: { name: "execute", arguments: {} } } }],
+    }, executeTools)).toThrow(/required tool arguments/);
+  });
+
   it("handles nullable schema fields and nested arrays without corrupting their shape", () => {
     expect(
       sanitizeFunctionParameters({
@@ -151,6 +178,142 @@ describe("GigaChat Request Translator", () => {
     );
     expect(gigaRequestHigh.reasoning_effort).toBeUndefined();
     expect(gigaRequestHigh.messages[0].content).toContain("Chain-of-Thought");
+  });
+
+  it("reinforces supplied AGENTS.md rules after reasoning guidance on tool follow-ups", async () => {
+    const instructions = "Instructions from: /project/AGENTS.md\nAlways use an explicit environment.";
+    const request = await translateOpenAiToGigaChat({
+      reasoning_effort: "medium",
+      messages: [
+        { role: "developer", content: [{ type: "text", text: instructions }] },
+        { role: "user", content: "Check status" },
+        { role: "assistant", tool_calls: [{ id: "call", function: { name: "check", arguments: "{}" } }] },
+        { role: "tool", tool_call_id: "call", content: "No results" },
+      ],
+    }, "mock-token", true, "mock-ca");
+    const system = request.messages[0].content;
+    expect(system.startsWith(instructions)).toBe(true);
+    expect(system).toContain("every command you run or suggest");
+    expect(system.endsWith("before giving or running the command.")).toBe(true);
+    expect(request.messages.at(-1).role).toBe("function");
+  });
+
+  it("does not promote user mentions of AGENTS.md into system instructions", async () => {
+    const request = await translateOpenAiToGigaChat({
+      messages: [{ role: "user", content: "Read AGENTS.md" }],
+    }, "mock-token", true, "mock-ca");
+    expect(request.messages).toEqual([{ role: "user", content: "Read AGENTS.md" }]);
+  });
+
+  it("preserves the caller's instructions and execute tool name", async () => {
+    const openAiRequest = {
+      messages: [
+        { role: "system", content: "Base instructions" },
+        { role: "user", content: "Query a metric" },
+      ],
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "execute",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+      ],
+    };
+
+    const gigaRequest = await translateOpenAiToGigaChat(
+      openAiRequest,
+      "mock-token",
+      true,
+      "mock-ca",
+    );
+
+    const systemMessage = gigaRequest.messages[0];
+    expect(systemMessage.role).toBe("system");
+    expect(systemMessage.content).toMatch(/^Base instructions\n\n/);
+    expect(systemMessage.content).toContain("return search({ query:");
+    expect(systemMessage.content).toContain("search for a specialized tool");
+    expect(systemMessage.content).toContain("do not repeat the same or equivalent call");
+    expect(gigaRequest.functions[0].name).toBe("execute");
+  });
+
+  it("keeps discovery guidance alongside AGENTS.md rules for legacy functions", async () => {
+    const request = await translateOpenAiToGigaChat({
+      messages: [{ role: "developer", content: "Instructions from AGENTS.md" }],
+      functions: [{ name: "execute" }],
+      function_call: { name: "execute" },
+    }, "mock-token", true, "mock-ca");
+    expect(request.messages[0].content).toContain("return search(");
+    expect(request.messages[0].content).toContain("stop that approach");
+    expect(request.messages[0].content).toContain("every command you run or suggest");
+  });
+
+  it.each(["none", { type: "function", function: { name: "other" } }])(
+    "skips discovery when tool choice prevents execute: %j",
+    async (choice) => {
+      const messages = [{ role: "user", content: "Check status" }];
+      const request = await translateOpenAiToGigaChat({
+        messages,
+        tools: ["execute", "other"].map((name) => ({ type: "function", function: { name } })),
+        tool_choice: choice,
+      }, "mock-token", true, "mock-ca");
+      if (choice === "none") {
+        expect(request.messages).toEqual(messages);
+      } else {
+        expect(request.messages[0].content).not.toContain("return search(");
+        expect(request.messages[0].content).toContain("Before retrying");
+        expect(request.messages.slice(1)).toEqual(messages);
+      }
+    },
+  );
+
+  it("should not inject Code Mode guidance when the execute tool is absent", async () => {
+    const openAiRequest = {
+      messages: [
+        { role: "system", content: "Base instructions" },
+        { role: "user", content: "Use a regular tool" },
+      ],
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "regular_tool",
+            parameters: { type: "object", properties: {} },
+          },
+        },
+      ],
+    };
+
+    const gigaRequest = await translateOpenAiToGigaChat(
+      openAiRequest,
+      "mock-token",
+      true,
+      "mock-ca",
+    );
+
+    const systemMessage = gigaRequest.messages[0];
+    expect(systemMessage.role).toBe("system");
+    expect(systemMessage.content).toMatch(/^Base instructions\n\n/);
+    expect(systemMessage.content).not.toContain("return search(");
+    expect(systemMessage.content).toContain("retry a safe read at most once");
+  });
+
+  it("keeps retry guidance and the previous shell result on a follow-up", async () => {
+    const request = await translateOpenAiToGigaChat({
+      tools: [{ type: "function", function: { name: "shell" } }],
+      messages: [
+        { role: "user", content: "Check status" },
+        { role: "assistant", tool_calls: [
+          { id: "call", function: { name: "shell", arguments: '{"command":"git status"}' } },
+        ] },
+        { role: "tool", tool_call_id: "call", content: "Permission denied" },
+      ],
+    }, "mock-token", true, "mock-ca");
+    expect(request.messages[0].content).toContain("Never retry a permission denial");
+    expect(request.messages.at(-1)).toMatchObject({
+      role: "function", name: "shell", content: '"Permission denied"',
+    });
   });
 
   it("should map json_schema response format to GigaChat JSON schema", async () => {

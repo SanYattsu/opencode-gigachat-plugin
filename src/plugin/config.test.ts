@@ -10,6 +10,26 @@ import {
 } from "./translation.js";
 
 describe("provider config", () => {
+  it("reads native provider settings and model limits from JSONC", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gigachat-config-"));
+    try {
+      fs.writeFileSync(path.join(dir, "opencode.jsonc"), `{
+        // Native V2 configuration
+        "providers": { "gigachat": {
+          "settings": { "maxConcurrentRequests": 3, },
+          "models": { "test": { "limit": { "output": 4096 } } },
+        } }
+      }`);
+      expect(loadProviderConfig(dir)).toMatchObject({
+        providerID: "gigachat",
+        maxConcurrentRequests: 3,
+        outputLimits: { test: 4096 },
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("loads provider options and model output limits", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gigachat-config-"));
     try {

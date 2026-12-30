@@ -3,6 +3,10 @@ import { logger } from "../gigacode/logger.js";
 import type { AttachmentOptions } from "./attachments.js";
 import { uploadBase64File } from "./attachments.js";
 import { getToolAlias, parseArgumentsToObject } from "./tools.js";
+
+const AGENT_RULES_REMINDER =
+  "Follow the supplied AGENTS.md instructions throughout the task. Before calling a tool or replying, check that every command you run or suggest includes all required prefixes, environment variables, and flags. If required information is missing, ask for it before giving or running the command.";
+
 export async function translateMessages(
   messages: any[],
   systemInstruction: string,
@@ -38,13 +42,16 @@ export async function translateMessages(
     }
   }
 
-  // 3. Append Chain-of-Thought guidance if requested
+  const hasAgentRules = /\bAGENTS\.md\b/i.test(systemContent);
   if (systemInstruction) {
     if (systemContent) {
       systemContent += systemInstruction;
     } else {
       systemContent = systemInstruction.trim();
     }
+  }
+  if (hasAgentRules) {
+    systemContent += `\n\n${AGENT_RULES_REMINDER}`;
   }
 
   // 4. Assemble the final GigaChat messages array

@@ -1,25 +1,35 @@
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import * as http from "node:http";
 import type { GigaCodeAuthManager } from "../gigacode/auth.js";
 import { logger } from "../gigacode/logger.js";
 import { createFetchInterceptor } from "./interceptor.js";
 
 export const DEFAULT_PROXY_PORT = 17893;
+const MAX_BODY_BYTES = 32 * 1024 * 1024;
+const routes = new Map([
+  ["/v1/chat/completions", "POST"],
+  ["/v1/models", "GET"],
+  ["/v1/files", "POST"],
+]);
 
 interface ProxyState {
   server: http.Server;
   authManager: GigaCodeAuthManager;
   port: number;
+  authorize(request: Request): void;
 }
 
 interface ProxyGlobal {
   __gigachatProxy?: ProxyState;
-  __gigachatProxyStarting?: Promise<GigaCodeAuthManager>;
+  __gigachatProxyStarting?: Promise<ProxyState>;
 }
 
 const proxyGlobal = globalThis as typeof globalThis & ProxyGlobal;
 
 const SKIP_REQUEST_HEADERS = new Set([
   "host",
+  "authorization",
   "connection",
   "content-length",
   "transfer-encoding",
@@ -48,21 +58,40 @@ function resolveConfiguredPort(): number {
 export async function startLocalProxy(
   authManager: GigaCodeAuthManager,
   requestedPort: number = resolveConfiguredPort(),
-): Promise<GigaCodeAuthManager> {
+): Promise<ProxyState> {
   const existing = proxyGlobal.__gigachatProxy;
-  if (existing && existing.port === requestedPort) {
-    return existing.authManager;
+  if (existing) {
+    if (requestedPort && existing.port !== requestedPort) {
+      throw new Error("GigaChat proxy already running on a different port");
+    }
+    return existing;
   }
   if (proxyGlobal.__gigachatProxyStarting) {
     return proxyGlobal.__gigachatProxyStarting;
   }
 
   const starting = (async () => {
+    const authorization = `Bearer ${randomUUID()}`;
     const interceptor = createFetchInterceptor(authManager, globalThis.fetch);
     const server = http.createServer(async (req, res) => {
       try {
+        const reject = (status: number, message: string) => {
+          res.writeHead(status, { "content-type": "application/json", connection: "close" });
+          res.end(JSON.stringify({ error: { message } }));
+        };
+        if (req.headers.authorization !== authorization) return reject(401, "Unauthorized");
+        const path = req.url?.split("?")[0] ?? "";
+        const method = routes.get(path);
+        if (!method) return reject(404, "Unsupported proxy endpoint");
+        if (method !== req.method) return reject(405, "Unsupported proxy method");
+        if (Number(req.headers["content-length"]) > MAX_BODY_BYTES) {
+          return reject(413, "Request body too large");
+        }
         const chunks: Buffer[] = [];
-        for await (const chunk of req) {
+        let size = 0;
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+          size += chunk.length;
+          if (size > MAX_BODY_BYTES) return reject(413, "Request body too large");
           chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         }
         const body = chunks.length ? Buffer.concat(chunks) : undefined;
@@ -98,14 +127,13 @@ export async function startLocalProxy(
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
-            res.write(value);
+            if (!res.write(value)) await once(res, "drain", { signal: controller.signal });
           }
         }
         res.end();
       } catch (error) {
-        if (!res.headersSent) {
-          res.writeHead(500, { "content-type": "application/json" });
-        }
+        if (res.headersSent) return res.destroy();
+        res.writeHead(500, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
             error: {
@@ -129,11 +157,19 @@ export async function startLocalProxy(
     const address = server.address();
     const port =
       address && typeof address === "object" ? address.port : requestedPort;
-    proxyGlobal.__gigachatProxy = { server, authManager, port };
+    const state = {
+      server, authManager, port,
+      authorize(request: Request) {
+        if (new URL(request.url).origin === `http://127.0.0.1:${port}`) {
+          request.headers.set("authorization", authorization);
+        }
+      },
+    };
+    proxyGlobal.__gigachatProxy = state;
     logger.log(
       `Local GigaChat proxy listening at http://127.0.0.1:${port}/v1`,
     );
-    return authManager;
+    return state;
   })();
 
   proxyGlobal.__gigachatProxyStarting = starting;

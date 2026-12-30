@@ -10,11 +10,11 @@ process.env.GIGACHAT_PROXY_PORT = "0";
 const configDir = path.join(isolatedDir, ".config", "opencode");
 fs.mkdirSync(configDir, { recursive: true });
 fs.writeFileSync(
-  path.join(configDir, "opencode.json"),
+  path.join(configDir, "opencode.jsonc"),
   JSON.stringify({
-    provider: {
-      "GigaChat (Sberbank)": {
-        options: {
+    providers: {
+      gigachat: {
+        settings: {
           baseURL: "http://127.0.0.1:17893/v1",
           verifySSL: true,
         },
@@ -29,11 +29,18 @@ assert.equal(plugin.default.id, "gigachat");
 assert.equal(typeof plugin.default.setup, "function");
 assert.equal(plugin.default, plugin.GigaCodeConnectorPlugin);
 assert.equal(globalThis.__gigachatProxy, undefined);
+let authorize;
 const ctx = {
+  session: {
+    async hook(name, callback) {
+      assert.equal(name, "http.request");
+      authorize = callback;
+    },
+  },
   integration: {
     connection: {
       active: async (integrationID) => {
-        assert.equal(integrationID, "GigaChat (Sberbank)");
+        assert.equal(integrationID, "gigachat");
         return { id: "cred", type: "credential" };
       },
       resolve: async (connection) => {
@@ -47,15 +54,22 @@ await plugin.default.setup(ctx);
 const proxyState = globalThis.__gigachatProxy;
 assert.ok(proxyState && proxyState.port > 0);
 const localBase = `http://127.0.0.1:${proxyState.port}/v1`;
+const localFetch = async (url, init) => {
+  const request = new Request(url, init);
+  await authorize({ request });
+  return fetch(request);
+};
 
 let oauthCalls = 0;
 let scenario = "text";
 let uploaded = false;
+let uploads = 0;
 const apiBase = "https://api.giga.chat/v1";
 let chatCalls = 0;
 let abortStarted = () => {};
 let abortClosed = () => {};
 let lastToolAlias;
+const js = `return "tools.example.method and require('tools')"`;
 const fixtureErrors = [];
 const server = http.createServer(async (request, response) => {
   try {
@@ -96,6 +110,12 @@ const server = http.createServer(async (request, response) => {
         /^multipart\/form-data; boundary=/,
       );
       assert.ok(raw.includes('name="file"'));
+      uploads++;
+      if (scenario === "image" && uploads === 1) {
+        response.writeHead(429, { "retry-after": "0" });
+        response.end("{}");
+        return;
+      }
       if (scenario === "image-error") {
         response.writeHead(403);
         response.end(JSON.stringify({ message: "image upload rejected" }));
@@ -144,7 +164,17 @@ const server = http.createServer(async (request, response) => {
     }
     let message = { role: "assistant", content: "works" };
     let finishReason = "stop";
-    if (scenario === "tool") {
+    if (scenario === "execute" || scenario === "unknown") {
+      assert.equal(body.messages[0].role, "system");
+      assert.match(body.messages[0].content, /return search\(/);
+      assert.deepEqual(body.messages.slice(1), messages);
+      assert.equal(body.functions[0].name, "execute");
+      message = {
+        role: "assistant",
+        function_call: { name: scenario === "execute" ? "execute" : lastToolAlias, arguments: { js } },
+      };
+      finishReason = "function_call";
+    } else if (scenario === "tool") {
       assert.equal(body.tools, undefined);
       const fn = body.functions[0];
       assert.equal(fn.parameters.additionalProperties, undefined);
@@ -158,12 +188,13 @@ const server = http.createServer(async (request, response) => {
       };
       finishReason = "function_call";
     } else if (scenario === "tool-result") {
-      assert.deepEqual(body.messages[1].function_call, {
+      assert.match(body.messages[0].content, /Before retrying/);
+      assert.deepEqual(body.messages[2].function_call, {
         name: lastToolAlias,
         arguments: { value: "ok" },
       });
-      assert.equal(body.messages[1].functions_state_id, "fixture-state");
-      assert.deepEqual(body.messages[2], {
+      assert.equal(body.messages[2].functions_state_id, "fixture-state");
+      assert.deepEqual(body.messages[3], {
         role: "function",
         content: '{"ok":true}',
         name: lastToolAlias,
@@ -217,17 +248,38 @@ for (const key of [
   process.env[key] = "";
 for (const key of ["NO_PROXY", "no_proxy"]) process.env[key] = "";
 const send = (body) =>
-  fetch(`${localBase}/chat/completions`, {
+  localFetch(`${localBase}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
 const messages = [{ role: "user", content: "test" }];
 try {
+  const external = new Request("https://example.org/v1/chat/completions");
+  await authorize({ request: external });
+  assert.equal(external.headers.has("authorization"), false);
+  assert.equal((await fetch(`${localBase}/models`)).status, 401);
+  assert.equal((await localFetch(`${localBase}/other`)).status, 404);
+  assert.equal((await localFetch(`${localBase}/chat/completions`)).status, 405);
+  const oversized = new Request(`${localBase}/files`, { method: "POST" });
+  await authorize({ request: oversized });
+  const status = await new Promise((resolve, reject) => {
+    const request = http.request(oversized.url, {
+      method: "POST",
+      headers: { ...Object.fromEntries(oversized.headers), "content-length": 33 * 1024 * 1024 },
+    }, (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    request.on("error", reject);
+    request.end();
+  });
+  assert.equal(status, 413);
+  assert.equal(oauthCalls, 0);
   const normal = await send({ messages });
   assert.equal(normal.status, 200);
   assert.equal((await normal.json()).choices[0].message.content, "works");
-  const models = await fetch(`${localBase}/models`);
+  const models = await localFetch(`${localBase}/models`);
   assert.equal(models.status, 200);
   assert.equal((await models.json()).data[0].id, "GigaChat");
 
@@ -264,6 +316,17 @@ try {
   assert.equal(roundtrip.status, 200);
   await roundtrip.text();
 
+  const codeMode = { messages, tools: [{ type: "function", function: { name: "execute" } }] };
+  scenario = "execute";
+  const executed = await (await send(codeMode)).json();
+  const fn = executed.choices[0].message.tool_calls[0].function;
+  assert.equal(fn.name, "execute");
+  assert.deepEqual(JSON.parse(fn.arguments), { js });
+  scenario = "unknown";
+  const unknown = await send(codeMode);
+  assert.equal(unknown.status, 500);
+  assert.match((await unknown.json()).error.message, /outside the request/);
+
   scenario = "stream";
   const streaming = await send({ messages, stream: true });
   assert.equal(streaming.status, 200);
@@ -287,6 +350,7 @@ try {
     ],
   });
   assert.equal(image.status, 200);
+  assert.equal(uploads, 2);
   await image.text();
 
   const imageBody = {
@@ -303,7 +367,7 @@ try {
     ],
   };
   scenario = "proxy-image";
-  const customImage = await fetch(`${localBase}/chat/completions`, {
+  const customImage = await localFetch(`${localBase}/chat/completions`, {
     method: "POST",
     headers: {
       "x-opencode-provider-marker": "gigachat",
@@ -329,7 +393,7 @@ try {
     abortClosed = resolve;
   });
   const controller = new AbortController();
-  const abortRequest = fetch(`${localBase}/models`, {
+  const abortRequest = localFetch(`${localBase}/models`, {
     signal: controller.signal,
   });
   await started;

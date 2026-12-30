@@ -52,17 +52,17 @@ The `Source code` archives that GitHub shows are for development only.
 ### Configuration Setup
 
 1. Open `~/.config/opencode/opencode.json`. If the file does not exist, create it.
-2. Add the `GigaChat (Sberbank)` entry to the `provider` section.
+2. Add the `GigaChat (Sberbank)` entry to `providers`. The plugin also reads global `opencode.jsonc`, which takes precedence if both files exist.
 
 Working configuration:
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
+  "providers": {
     "GigaChat (Sberbank)": {
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
         "baseURL": "http://127.0.0.1:17893/v1",
         "verifySSL": true,
         "maxConcurrentRequests": 1
@@ -71,22 +71,22 @@ Working configuration:
         "GigaChat-3-Lightning": {
           "name": "GigaChat 3 Lightning",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Pro": {
           "name": "GigaChat 3 Pro",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] }
         },
         "GigaChat-3-Ultra": {
           "name": "GigaChat 3 Ultra",
           "limit": { "output": 8192 },
-          "modalities": { "input": ["text"], "output": ["text"] },
-          "variants": {
-            "low": { "reasoning_effort": "low" },
-            "medium": { "reasoning_effort": "medium" },
-            "high": { "reasoning_effort": "high" }
-          }
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "variants": [
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "medium", "body": { "reasoning_effort": "medium" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } }
+          ]
         }
       }
     }
@@ -98,7 +98,8 @@ If the file contains other settings, keep them. Add only the provider entry.
 
 `http://127.0.0.1:17893/v1` is the local proxy started by the plugin.
 The proxy sends requests to `https://api.giga.chat/v1`, so keep `baseURL` on the local address.
-Do not put `credentials` or `scope` in `options`: the key is added through `/connect` and stored by OpenCode.
+OpenCode V2's native `http.request` hook authenticates requests to this proxy automatically. Direct unauthenticated requests return 401. The proxy accepts `POST /v1/chat/completions`, `POST /v1/files`, and `GET /v1/models` with a 32 MiB request limit.
+Do not put `credentials` or `scope` in `settings`: the key is added through `/connect` and stored by OpenCode.
 If those fields are already in the config, remove them.
 `maxConcurrentRequests` sets the maximum concurrent GigaChat requests: `1` for personal accounts, `10` for B2B/CORP.
 
@@ -211,7 +212,7 @@ TLS verification is on by default.
 The plugin reads the configured CA bundle file. If the file does not exist, it uses the embedded Russian Ministry certificates.
 The Russian Trusted Root CA and Sub CA certificates can be downloaded from [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
 
-If you need another bundle, set its absolute path in `options.caBundle` or `GIGACHAT_CA_BUNDLE_FILE`.
+If you need another bundle, set its absolute path in `settings.caBundle` or `GIGACHAT_CA_BUNDLE_FILE`.
 For a corporate proxy, add its CA certificate to the bundle with the Russian Ministry certificates.
 
 You can also create the Russian Ministry bundle with these commands:

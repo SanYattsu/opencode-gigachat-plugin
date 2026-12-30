@@ -14,6 +14,7 @@ const result = await build({
   outfile: "dist/gigachat-plugin.js",
   bundle: true,
   platform: "node",
+  alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
   format: "esm",
   target: "node18",
   minify: false,

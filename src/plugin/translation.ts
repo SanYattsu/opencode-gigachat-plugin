@@ -3,6 +3,14 @@ import { getToolAlias, sanitizeFunctionParameters } from "./tools.js";
 
 let configuredOutputLimits: Record<string, number> = {};
 
+const DISCOVERY_GUIDANCE = `\n\nBefore using an MCP integration, discover tools for the specific resource and operation inside execute. For example, run: return search({ query: "resource and operation" })
+Replace the example query with relevant keywords. Read the returned descriptions and signatures, then use the exact tool path and argument names. Reuse matching results already in this conversation.
+If a tool reports an unsupported operation or incompatible resource type, search for a specialized tool before retrying or concluding the service is unavailable. Respect permission denials and read-only restrictions.`;
+
+const RETRY_GUIDANCE = `\n\nCheck previous commands, tool calls, and results before acting. After an error, empty result, or unexpected output, do not repeat the same or equivalent call under unchanged conditions.
+Before retrying, briefly explain what changed and why it should help. For a transient failure, retry a safe read at most once. Never retry a permission denial or repeat a write whose outcome is uncertain without verifying its effect.
+If the same result recurs, stop that approach. Use a different diagnostic or report the blocker and the missing information.`;
+
 export function setModelOutputLimits(limits: Record<string, number>): void {
   configuredOutputLimits = { ...limits };
 }
@@ -47,15 +55,6 @@ export async function translateOpenAiToGigaChat(
       : reasoningLevel === "medium"
         ? "\n[Системное руководство: Подумай пошагово перед тем, как выдать итоговый ответ.]"
         : "";
-
-  gigaBody.messages = await translateMessages(
-    openAiBody.messages || [],
-    cotPrompt,
-    token,
-    verifySsl,
-    caBundle,
-    options,
-  );
 
   // 2. Map Tools & Functions FIRST (before response_format, since they conflict)
   const hasTools =
@@ -119,6 +118,21 @@ export async function translateOpenAiToGigaChat(
       }
     }
   }
+
+  const choice = gigaBody.function_call;
+  const toolsEnabled = choice !== "none" && gigaBody.functions?.length > 0;
+  const canExecute =
+    toolsEnabled &&
+    (!choice?.name || choice.name === "execute") &&
+    gigaBody.functions?.some((fn: { name: string }) => fn.name === "execute");
+  gigaBody.messages = await translateMessages(
+    openAiBody.messages || [],
+    cotPrompt + (canExecute ? DISCOVERY_GUIDANCE : "") + (toolsEnabled ? RETRY_GUIDANCE : ""),
+    token,
+    verifySsl,
+    caBundle,
+    options,
+  );
 
   // 3. Map Structured Outputs (JSON Schema).
   // NOTE: GigaChat does NOT support response_format together with functions.

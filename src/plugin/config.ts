@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parse, type ParseError } from "jsonc-parser";
 import { CONFIG_DIR } from "../constants.js";
 import type { GigaCodeAuthManager } from "../gigacode/auth.js";
 import { logger } from "../gigacode/logger.js";
@@ -16,17 +17,22 @@ interface ResolvedCredential {
 }
 
 interface ProviderConfigEntry {
+  settings?: Record<string, unknown>;
   options?: Record<string, unknown>;
   models?: Record<string, { limit?: { output?: unknown } }>;
 }
 
 export interface ProviderConfig {
+  providerID?: string;
   options: Record<string, unknown>;
   outputLimits: Record<string, number>;
   maxConcurrentRequests?: number;
 }
 
 export interface PluginContext {
+  session?: {
+    hook(name: "http.request", callback: (event: { request: Request }) => void): Promise<unknown>;
+  };
   integration?: {
     connection: {
       active(integrationID: string): Promise<ConnectionInfo | undefined>;
@@ -39,15 +45,19 @@ export function loadProviderConfig(
   configDir = CONFIG_DIR,
 ): ProviderConfig {
   const empty: ProviderConfig = { options: {}, outputLimits: {} };
-  const configPath = path.join(configDir, "opencode.json");
-  if (!fs.existsSync(configPath)) return empty;
+  const configPath = ["opencode.jsonc", "opencode.json"]
+    .map((file) => path.join(configDir, file)).find((file) => fs.existsSync(file));
+  if (!configPath) return empty;
 
   try {
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as {
+    const errors: ParseError[] = [];
+    const config = parse(fs.readFileSync(configPath, "utf8"), errors, { allowTrailingComma: true }) as {
       provider?: Record<string, ProviderConfigEntry>;
+      providers?: Record<string, ProviderConfigEntry>;
     };
-    const providers = config.provider || {};
-    const key = Object.keys(providers).find(isGigaProvider);
+    if (errors.length) throw new Error(`Invalid OpenCode configuration at offset ${errors[0]!.offset}`);
+    const providers = { ...config.provider, ...config.providers };
+    const key = Object.keys(config.providers ?? {}).find(isGigaProvider) ?? Object.keys(providers).find(isGigaProvider);
     const entry = key ? providers[key] : undefined;
     if (!entry) return empty;
 
@@ -58,7 +68,7 @@ export function loadProviderConfig(
         outputLimits[modelID] = output;
       }
     }
-    const options = entry.options || {};
+    const options = { ...entry.options, ...entry.settings };
     const rawConcurrency = options.maxConcurrentRequests;
     let maxConcurrentRequests: number | undefined;
     if (rawConcurrency !== undefined) {
@@ -74,7 +84,7 @@ export function loadProviderConfig(
         );
       }
     }
-    return { options, outputLimits, maxConcurrentRequests };
+    return { providerID: key, options, outputLimits, maxConcurrentRequests };
   } catch (error) {
     logger.warn(
       "Failed to read OpenCode provider options:",
@@ -88,6 +98,7 @@ export async function configureAuthManager(
   authManager: GigaCodeAuthManager,
   ctx: PluginContext,
   options: Record<string, unknown> = loadProviderConfig().options,
+  providerID = "GigaChat (Sberbank)",
 ): Promise<void> {
   const inlineCredentials =
     typeof options.credentials === "string" && options.credentials.trim() !== "";
@@ -95,7 +106,7 @@ export async function configureAuthManager(
   if (!inlineCredentials && ctx.integration) {
     try {
       const connection = await ctx.integration.connection.active(
-        "GigaChat (Sberbank)",
+        providerID,
       );
       if (connection) {
         const resolved =
