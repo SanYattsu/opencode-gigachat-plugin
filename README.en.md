@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/Language-TypeScript-blue.svg)](https://www.typescriptlang.org/)
-[![OpenCode Compatibility](https://img.shields.io/badge/OpenCode-Compatible-green.svg)](https://github.com/anomalyco/opencode)
+[![OpenCode V2 Compatibility](https://img.shields.io/badge/OpenCode-V2-green.svg)](https://github.com/anomalyco/opencode)
 [![SBER GigaChat](https://img.shields.io/badge/SBER-GigaChat-00C853.svg)](https://developers.sber.ru/docs/ru/gigachat/overview)
 
 [Русский](README.md)
@@ -11,6 +11,18 @@ This plugin connects GigaChat / GigaCode to [OpenCode](https://github.com/anomal
 It converts requests and responses between OpenAI and GigaChat API v1 formats.
 
 The plugin starts a local OpenAI-compatible proxy on `127.0.0.1:17893`, converts requests to GigaChat API v1, obtains OAuth tokens, and verifies TLS certificates for requests to Sber.
+
+> This is a fork for OpenCode V2. The original `v1.0.2` plugin targets OpenCode V1 and does not load in OpenCode 2.x.
+
+## Fork differences
+
+- OpenCode V2 plugin API support (`id` + `setup(ctx)`) instead of V1 hooks and `globalThis.fetch` patching.
+- Local OpenAI-compatible proxy on `127.0.0.1:17893`.
+- Current GigaChat 3 models (`GigaChat-3-Lightning`, `GigaChat-3-Pro`, `GigaChat-3-Ultra`) in the configuration examples.
+- Credentials use the `Authorization Key` from [Sber Developers Studio](https://developers.sber.ru/studio).
+- `max_tokens` falls back to the selected model's `limit.output` when OpenCode does not send it.
+- Certificates can be downloaded from [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
+- Removed the author's private article and extra Markdown files.
 
 ## Installation and Build
 

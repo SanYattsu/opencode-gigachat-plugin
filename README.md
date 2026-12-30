@@ -2,7 +2,7 @@
 
 [![Лицензия: MIT](https://img.shields.io/badge/Лицензия-MIT-yellow.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/Язык-TypeScript-blue.svg)](https://www.typescriptlang.org/)
-[![Совместимость с OpenCode](https://img.shields.io/badge/OpenCode-Совместим-green.svg)](https://github.com/anomalyco/opencode)
+[![Совместимость с OpenCode V2](https://img.shields.io/badge/OpenCode-V2-green.svg)](https://github.com/anomalyco/opencode)
 [![СБЕР GigaChat](https://img.shields.io/badge/СБЕР-GigaChat-00C853.svg)](https://developers.sber.ru/docs/ru/gigachat/overview)
 
 [English](README.en.md)
@@ -11,6 +11,18 @@
 Он преобразует запросы и ответы между форматами OpenAI и GigaChat API v1.
 
 Плагин запускает локальный OpenAI-совместимый прокси на `127.0.0.1:17893`, преобразует запросы в GigaChat API v1, получает OAuth-токен и проверяет TLS-сертификаты при запросах к Сберу.
+
+> Это форк для OpenCode V2. Оригинальный плагин `v1.0.2` предназначен для OpenCode V1 и не загружается в OpenCode 2.x.
+
+## Отличия форка
+
+- Поддержка API плагинов OpenCode V2 (`id` + `setup(ctx)`) вместо хуков V1 и подмены `globalThis.fetch`.
+- Локальный OpenAI-совместимый прокси на `127.0.0.1:17893`.
+- Актуальные модели GigaChat 3 (`GigaChat-3-Lightning`, `GigaChat-3-Pro`, `GigaChat-3-Ultra`) в примерах конфигурации.
+- Ключ авторизации берётся как `Authorization Key` из [Sber Developers Studio](https://developers.sber.ru/studio).
+- Для `max_tokens` используется `limit.output` выбранной модели, если OpenCode не передал значение в запросе.
+- Сертификаты можно скачать на [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
+- Удалены приватная статья автора и лишние Markdown-файлы.
 
 ## Установка и сборка
 
