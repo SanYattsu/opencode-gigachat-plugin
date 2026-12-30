@@ -1,49 +1,57 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import path from "node:path";
 
-const passthroughCalls = [];
-globalThis.fetch = async (...args) => {
-  passthroughCalls.push(args);
-  return new Response("passthrough");
-};
-const originalFetch = globalThis.fetch;
-const plugin = await import("./gigachat-plugin.js");
-assert.equal(typeof plugin.default, "function");
-assert.equal(plugin.default, plugin.GigaCodeConnectorPlugin);
-assert.notEqual(globalThis.fetch, originalFetch);
-const hooks = await plugin.default({
-  client: { app: { log: async () => ({}) } },
-});
-assert.equal(hooks.auth.provider, "GigaChat (Sberbank)");
-assert.equal(hooks.auth.methods[0].authorize, undefined);
-for (const hook of [
-  "config",
-  "chat.params",
-  "chat.message",
-  "tool.execute.before",
-]) {
-  assert.equal(typeof hooks[hook], "function", hook);
-}
-await hooks.config({});
-const auth = await hooks.auth.loader(async () => ({
-  type: "api",
-  key: "test-only",
-  metadata: { scope: "GIGACHAT_API_PERS" },
-}));
-assert.equal(auth.credentials, "test-only");
-assert.equal(auth.scope, "GIGACHAT_API_PERS");
-await hooks["chat.params"]({ model: { providerID: "other" } }, {});
-assert.equal(
-  await (await fetch("https://example.invalid/passthrough")).text(),
-  "passthrough",
+const isolatedDir = process.cwd();
+process.env.HOME = isolatedDir;
+process.env.GIGACHAT_PROXY_PORT = "0";
+const configDir = path.join(isolatedDir, ".config", "opencode");
+fs.mkdirSync(configDir, { recursive: true });
+fs.writeFileSync(
+  path.join(configDir, "opencode.json"),
+  JSON.stringify({
+    provider: {
+      "GigaChat (Sberbank)": {
+        options: {
+          baseURL: "http://127.0.0.1:17893/v1",
+          verifySSL: true,
+        },
+      },
+    },
+  }),
 );
-assert.equal(passthroughCalls.length, 1);
+
+const plugin = await import("./gigachat-plugin.js");
+assert.equal(typeof plugin.default, "object");
+assert.equal(plugin.default.id, "gigachat");
+assert.equal(typeof plugin.default.setup, "function");
+assert.equal(plugin.default, plugin.GigaCodeConnectorPlugin);
+assert.equal(globalThis.__gigachatProxy, undefined);
+const ctx = {
+  integration: {
+    connection: {
+      active: async (integrationID) => {
+        assert.equal(integrationID, "GigaChat (Sberbank)");
+        return { id: "cred", type: "credential" };
+      },
+      resolve: async (connection) => {
+        assert.equal(connection.id, "cred");
+        return { type: "key", key: "test-only" };
+      },
+    },
+  },
+};
+await plugin.default.setup(ctx);
+const proxyState = globalThis.__gigachatProxy;
+assert.ok(proxyState && proxyState.port > 0);
+const localBase = `http://127.0.0.1:${proxyState.port}/v1`;
 
 let oauthCalls = 0;
 let scenario = "text";
 let uploaded = false;
-let apiBase = "https://api.giga.chat/v1";
+const apiBase = "https://api.giga.chat/v1";
 let chatCalls = 0;
 let abortStarted = () => {};
 let abortClosed = () => {};
@@ -209,7 +217,7 @@ for (const key of [
   process.env[key] = "";
 for (const key of ["NO_PROXY", "no_proxy"]) process.env[key] = "";
 const send = (body) =>
-  fetch("https://api.gigachat.local/v1/chat/completions", {
+  fetch(`${localBase}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -219,7 +227,7 @@ try {
   const normal = await send({ messages });
   assert.equal(normal.status, 200);
   assert.equal((await normal.json()).choices[0].message.content, "works");
-  const models = await fetch("https://api.gigachat.local/v1/models");
+  const models = await fetch(`${localBase}/models`);
   assert.equal(models.status, 200);
   assert.equal((await models.json()).data[0].id, "GigaChat");
 
@@ -295,8 +303,7 @@ try {
     ],
   };
   scenario = "proxy-image";
-  apiBase = "https://corporate-fixture.invalid/api/v1";
-  const customImage = await fetch(`${apiBase}/chat/completions`, {
+  const customImage = await fetch(`${localBase}/chat/completions`, {
     method: "POST",
     headers: {
       "x-opencode-provider-marker": "gigachat",
@@ -307,7 +314,6 @@ try {
   assert.equal(customImage.status, 200);
   await customImage.text();
 
-  apiBase = "https://api.giga.chat/v1";
   scenario = "image-error";
   const beforeFailedUpload = chatCalls;
   const failedImage = await send(imageBody);
@@ -323,7 +329,7 @@ try {
     abortClosed = resolve;
   });
   const controller = new AbortController();
-  const abortRequest = fetch("https://api.gigachat.local/v1/models", {
+  const abortRequest = fetch(`${localBase}/models`, {
     signal: controller.signal,
   });
   await started;
@@ -347,4 +353,9 @@ try {
   https.request = originalHttpsRequest;
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
+  if (proxyState) {
+    proxyState.server.closeAllConnections?.();
+    await new Promise((resolve) => proxyState.server.close(resolve));
+    delete globalThis.__gigachatProxy;
+  }
 }

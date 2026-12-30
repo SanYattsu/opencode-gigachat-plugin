@@ -1,18 +1,18 @@
 # Архитектура плагина GigaChat
 
 Плагин преобразует запросы OpenCode в формат GigaChat API v1.
-Он регистрирует хуки OpenCode и заменяет `globalThis.fetch` в процессе.
+Он загружается через API плагинов OpenCode V2, запускает локальный OpenAI-совместимый прокси на `127.0.0.1:17893` и передаёт запросы через перехватчик.
 
 ## Модули
 
 `src/index.ts` экспортирует плагин для OpenCode.
-`src/plugin.ts` создаёт менеджер авторизации, подключает перехватчик и возвращает хуки.
+`src/plugin.ts` создаёт менеджер авторизации, запускает локальный прокси и применяет параметры провайдера.
 
 Пути в таблице указаны относительно `src/`.
 
 | Модуль | Задача |
 | --- | --- |
-| `plugin/hooks.ts`, `plugin/auth-hooks.ts`, `plugin/provider.ts` | Хуки, сохранённые ключи, параметры провайдера и TLS |
+| `plugin/config.ts`, `plugin/proxy.ts`, `plugin/provider.ts` | Настройки провайдера, сохранённый ключ, локальный прокси и TLS |
 | `plugin/interceptor.ts`, `plugin/routing.ts` | Выбор запросов, адреса и заголовки |
 | `plugin/transport.ts`, `plugin/errors.ts` | HTTP-запросы и ошибки API |
 | `plugin/translation.ts`, `plugin/messages.ts`, `plugin/tools.ts` | Параметры, история сообщений и вызовы функций |
@@ -28,7 +28,7 @@
 | --- | --- |
 | `npm run build` | Компилирует TypeScript в `dist/` |
 | `npm run build:release` | Создаёт готовый `dist/gigachat-plugin.js` |
-| `npm test` | Проверяет модули и хуки |
+| `npm test` | Проверяет модули |
 | `npm run test:release` | Проверяет готовый файл вне репозитория |
 
 `dist/gigachat-plugin.js` содержит все модули и зависимости в одном файле.
@@ -44,7 +44,6 @@ OpenCode загружает этот файл при запуске.
 
 Проверка релиза использует локальный HTTP-сервер и тестовые ключи.
 Она проверяет OAuth, кэш, текст, модели, вызов инструмента с результатом, SSE, загрузку файлов, отмену запросов и ошибки API.
-Загрузка файлов проверяется для публичного и корпоративного адресов.
 Проверка копирует только готовый файл в отдельную папку без npm-зависимостей.
 Она также проверяет номер версии, лицензии и отсутствие прежнего ZIP-артефакта.
 Эти тесты не подтверждают доступность API Сбера или права корпоративного аккаунта.
@@ -55,15 +54,15 @@ OpenCode загружает этот файл при запуске.
 sequenceDiagram
     autonumber
     participant Engine as OpenCode Engine (TUI)
-    participant Fetch as Interceptor (global.fetch)
+    participant Proxy as Local Proxy (127.0.0.1:17893)
+    participant Fetch as Interceptor
     participant Auth as Auth Manager (OAuth 2.0)
     participant Sber as Sber API Gateway (api.giga.chat / ngw.devices.sberbank.ru)
 
-    Engine->>Engine: Инициализация плагина (setupGlobalFetchInterceptor)
-    Note over Engine, Fetch: fetch подменяется на прокси-функцию
-
-    Engine->>Engine: Хук chat.params (Проверка токенов & Передача опций)
-    Engine->>Fetch: Вызов fetch("https://api.gigachat.local/v1/chat/completions")
+    Engine->>Proxy: Инициализация плагина (setup) запускает локальный прокси
+    Engine->>Proxy: POST http://127.0.0.1:17893/v1/chat/completions
+    activate Proxy
+    Proxy->>Fetch: Запрос к виртуальному https://api.gigachat.local/v1/chat/completions
     activate Fetch
 
     Fetch->>Auth: Запрос Access Token (getAccessToken)
@@ -85,17 +84,19 @@ sequenceDiagram
     alt Запрос успешный
         Sber-->>Fetch: Ответ (SSE-стриминг или JSON)
         Fetch->>Fetch: Трансляция ответа GigaChat -> OpenAI format
-        Fetch-->>Engine: Ответ 200 OK (OpenAI-совместимый)
+        Fetch-->>Proxy: Ответ 200 OK (OpenAI-совместимый)
+    Proxy-->>Engine: Ответ 200 OK (OpenAI-совместимый)
     else Ошибка 403 / 429
         Sber-->>Fetch: Ошибка
         Fetch->>Auth: Логирование предупреждения (blockActiveAccount)
-        Fetch-->>Engine: Ошибка с деталями из тела ответа
+        Fetch-->>Proxy: Ошибка с деталями из тела ответа
+        Proxy-->>Engine: Ошибка с деталями из тела ответа
     end
     deactivate Fetch
+    deactivate Proxy
 ```
 
-Хук `chat.params` применяет параметры провайдера и получает токен.
-Хук `chat.message` проверяет размер текстовых частей.
+`setup()` применяет параметры провайдера, загружает сохранённый ключ и запускает локальный прокси.
 Перехватчик преобразует сетевой запрос и возвращает ответ в формате OpenAI.
 
 ## Выбор адреса и контракта
@@ -126,8 +127,8 @@ v1 использует SSE со строками `data:`. v2 также исп�
 ## Авторизация
 
 `GigaCodeAuthManager` управляет одним аккаунтом.
-Ключ и scope поступают через `auth.loader`, параметры провайдера или переменные окружения.
-Хук `chat.params` применяет `provider["GigaChat (Sberbank)"].options`.
+Ключ и scope поступают из параметров провайдера, хранилища OpenCode или переменных окружения.
+`setup()` применяет `provider["GigaChat (Sberbank)"].options` и сохраняет ключ в менеджере.
 
 Менеджер хранит токен и время истечения, которое вернул сервер.
 Обычный срок токена составляет 30 минут.

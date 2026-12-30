@@ -3,6 +3,22 @@
 This file records changes to the project.
 It uses [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-30
+
+### Changed
+
+- Ported the plugin to the OpenCode V2 plugin API (`id` + `setup(ctx)`).
+- Replaced global `fetch` interception with a local OpenAI-compatible proxy on `127.0.0.1:17893`.
+- Provider credentials are read from provider options, the OpenCode auth store, or environment variables.
+- Updated configuration examples to the local proxy, current GigaChat-3 models, and OpenCode V2 setup.
+- Added the Gosuslugi CA certificate page (`https://www.gosuslugi.ru/landing/crt`) and Sber Developers Studio (`https://developers.sber.ru/studio`) to the documentation.
+- Model `limit.output` is used as the fallback `max_tokens` when a request does not set it.
+
+### Removed
+
+- V1 OpenCode auth/config/chat hooks and the V1 plugin dependency.
+- Private author article, model-variants doc, and API reference doc (merged useful content into existing docs).
+
 ## [1.0.2] - 2026-10-06
 
 ### Changed

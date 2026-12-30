@@ -5,12 +5,13 @@
 
 ## Ошибка сертификата TLS
 
-Примеры: `unable to verify the first certificate`, `self signed certificate in chain`, `CERT_SIGNATURE_FAILURE`.
+Примеры: `unable to verify the first certificate`, `self signed certificate in certificate chain`, `CERT_SIGNATURE_FAILURE`.
 
 Node.js может не доверять сертификатам шлюза Сбера.
 Плагин использует внешний CA-бандл или встроенные сертификаты Минцифры.
+Сертификаты Russian Trusted Root CA и Sub CA можно скачать на странице [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
 
-1. Проверьте путь в `options.caBundle` и `GIGACHAT_CA_BUNDLE_FILE`.
+1. Проверьте абсолютный путь в `options.caBundle` и `GIGACHAT_CA_BUNDLE_FILE`.
 2. Проверьте содержимое файла `~/.config/opencode/certs/russian_trusted_root_ca.pem`, если он существует.
 3. Если внешний файл неверный, замените его или уберите этот файл для использования встроенных сертификатов.
 4. Если корпоративный прокси подменяет сертификаты, добавьте его CA-сертификат к бандлу Минцифры.
@@ -30,29 +31,15 @@ export GIGACHAT_VERIFY_SSL="false"
 
 Сообщение: `GigaChat credentials are not configured`.
 
-Ключ отсутствует в хранилище OpenCode, настройках провайдера и переменных окружения.
+Ключ отсутствует в настройках провайдера, хранилище OpenCode и переменных окружения.
 
-1. Выполните команду:
+1. Возьмите `Authorization Key` в [Sber Developers Studio](https://developers.sber.ru/studio) и добавьте его в `provider["GigaChat (Sberbank)"].options.credentials`, а `scope` — в `opencode.json`.
+2. Или задайте `GIGACHAT_CREDENTIALS` и `GIGACHAT_SCOPE`.
+3. Если у вас отдельно Client ID и Client Secret, создайте ключ в клонированном репозитории:
 
    ```bash
-   opencode providers login --provider "GigaChat (Sberbank)"
+   npm run encode-creds
    ```
-
-2. Выберите scope аккаунта.
-3. Вставьте ключ авторизации из кабинета Sber Developers.
-
-Если у вас отдельно Client ID и Client Secret, создайте ключ в клонированном репозитории:
-
-```bash
-npm run encode-creds
-```
-
-Альтернативный способ, через переменные окружения:
-
-```bash
-export GIGACHAT_CREDENTIALS="ВАШ_BASE64_КЛЮЧ"
-export GIGACHAT_SCOPE="GIGACHAT_API_PERS"
-```
 
 ## HTTP 401 или 403 при OAuth
 
@@ -60,7 +47,7 @@ export GIGACHAT_SCOPE="GIGACHAT_API_PERS"
 
 1. Проверьте ключ. Он должен содержать `Base64(Client_ID:Client_Secret)`.
 2. Сравните scope со значением в кабинете Сбера.
-3. Повторите вход с правильным ключом и scope.
+3. Временно отключите проверку TLS для диагностики и повторите запрос.
 
 Для личного аккаунта используйте `GIGACHAT_API_PERS`.
 Для B2B и корпоративного API используйте scope своего ключа.
@@ -82,6 +69,23 @@ curl --location --request POST 'https://ngw.devices.sberbank.ru:9443/api/v2/oaut
 ```bash
 --cacert "$HOME/.config/opencode/certs/russian_trusted_root_ca.pem"
 ```
+
+## HTTP 403 Forbidden от nginx
+
+Сообщение: `Request failed with status code 403`, в теле ответа HTML `403 Forbidden`.
+
+Проверьте, что `options.baseURL` указывает на локальный прокси `http://127.0.0.1:17893/v1`, а не на внешний адрес напрямую.
+Локальный прокси сам удаляет служебные заголовки перед запросом к GigaChat.
+
+## HTTP 404 No such model
+
+Аккаунт не имеет доступа к выбранной модели.
+Проверьте доступные идентификаторы через `GET https://api.giga.chat/v1/models` и используйте один из них, например `GigaChat-2`.
+
+## HTTP 429 Too Many Requests
+
+Личный аккаунт может ограничивать частоту запросов.
+OpenCode повторяет запрос; если ошибка повторяется, уменьшите количество одновременных запросов или используйте аккаунт с подходящим тарифом.
 
 ## HTTP 413 или слишком большой запрос
 
@@ -123,4 +127,4 @@ curl --location --request POST 'https://ngw.devices.sberbank.ru:9443/api/v2/oaut
 3. Если причина связана с `name`, проверьте наличие исходного вызова инструмента в истории.
 4. Если причина связана с `system`, проверьте порядок сообщений.
 
-Подробные правила и примеры: [архитектура](ARCHITECTURE.md#вызовы-инструментов) и [формат API](GIGACHAT_API_SPEC.md).
+Подробные правила и примеры: [архитектура](ARCHITECTURE.md#вызовы-инструментов).

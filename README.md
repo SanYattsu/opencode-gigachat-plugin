@@ -7,21 +7,20 @@
 
 [English](README.en.md)
 
-Плагин подключает GigaChat / GigaCode к [OpenCode](https://github.com/anomalyco/opencode).
+Плагин подключает GigaChat / GigaCode к [OpenCode](https://github.com/anomalyco/opencode) (API плагинов V2).
 Он преобразует запросы и ответы между форматами OpenAI и GigaChat API v1.
 
-Плагин поддерживает текст, вызовы инструментов, потоковые ответы и загрузку изображений.
-Он получает OAuth-токен и проверяет TLS-сертификаты при запросах к Сберу.
+Плагин запускает локальный OpenAI-совместимый прокси на `127.0.0.1:17893`, преобразует запросы в GigaChat API v1, получает OAuth-токен и проверяет TLS-сертификаты при запросах к Сберу.
 
 ## Установка и сборка
 
-Для установки нужен OpenCode и готовый файл `gigachat-plugin.js`.
+Для установки нужны OpenCode V2 и готовый файл `gigachat-plugin.js`.
 Файл содержит код плагина и его зависимости. Сборка и `npm install` не нужны.
 
 ### Установка плагина
 
 1. Закройте OpenCode.
-2. Скачайте [gigachat-plugin.js](https://github.com/Overman775/opencode-gigachat-plugin/releases/download/v1.0.2/gigachat-plugin.js) из [релиза v1.0.2](https://github.com/Overman775/opencode-gigachat-plugin/releases/tag/v1.0.2).
+2. Скачайте `gigachat-plugin.js` из [последнего релиза](https://github.com/SanYattsu/opencode-gigachat-plugin/releases/latest).
 3. Откройте терминал в папке со скачанным файлом.
 4. Создайте папку плагинов:
 
@@ -39,15 +38,12 @@
 OpenCode загружает его при запуске.
 Архивы `Source code`, которые показывает GitHub, нужны только для разработки.
 
-Если в массиве `plugin` есть прежняя копия GigaChat-плагина, удалите её запись.
-Сохраните записи остальных плагинов.
-
 ### Настройка конфигурации
 
 1. Откройте `~/.config/opencode/opencode.json`. Если файла нет, создайте его.
 2. Добавьте провайдера `GigaChat (Sberbank)` в раздел `provider`.
 
-Минимальный конфиг:
+Рабочий конфиг:
 
 ```json
 {
@@ -56,13 +52,15 @@ OpenCode загружает его при запуске.
     "GigaChat (Sberbank)": {
       "npm": "@ai-sdk/openai-compatible",
       "options": {
-        "baseURL": "https://api.gigachat.local/v1",
-        "verifySSL": true
+        "baseURL": "http://127.0.0.1:17893/v1",
+        "verifySSL": true,
+        "credentials": "ВАШ_BASE64_CLIENT_ID_CLIENT_SECRET",
+        "scope": "GIGACHAT_API_PERS"
       },
       "models": {
-        "GigaChat": {
-          "name": "GigaChat",
-          "limit": { "context": 32000, "output": 4096 },
+        "GigaChat-3-Lightning": {
+          "name": "GigaChat 3 Lightning",
+          "limit": { "context": 128000, "output": 8192 },
           "modalities": { "input": ["text"], "output": ["text"] }
         }
       }
@@ -73,64 +71,57 @@ OpenCode загружает его при запуске.
 
 Если в файле уже есть настройки, сохраните их. Добавьте только запись провайдера.
 
-`https://api.gigachat.local/v1` служит виртуальным адресом.
-Плагин отправляет запросы с этого адреса в `https://api.giga.chat/v1`.
+`http://127.0.0.1:17893/v1` — локальный прокси, который запускает плагин.
+Прокси отправляет запросы в `https://api.giga.chat/v1`, поэтому `baseURL` должен указывать на локальный адрес.
+Поля `credentials` и `scope` можно не задавать, если ключ уже сохранён в хранилище OpenCode или задан переменными окружения.
 
 Полный список моделей и параметры провайдера: [конфигурация](docs/CONFIGURATION.md).
-Корпоративный адрес можно задать в `options.baseURL`.
 
-### Вход
+Идентификаторы моделей зависят от доступных вашему аккаунту моделей из `GET /v1/models`.
+В конфиге выше используется `GigaChat-3-Lightning` — актуальная лёгкая модель, доступная личным аккаунтам.
+Плагин заменяет `GigaChat-2-Lite` на `GigaChat-2`; прежний идентификатор `GigaChat` доступен не всем аккаунтам.
+Значение `limit.output` также используется как запасной `max_tokens`, если OpenCode не передал его в запросе.
 
-1. Запустите команду:
+### Ключ и scope
 
-   ```bash
-   opencode providers login --provider "GigaChat (Sberbank)"
-   ```
-
-2. Выберите scope своего аккаунта:
-
-   | Scope | Тип аккаунта |
-   | --- | --- |
-   | `GIGACHAT_API_PERS` | Физическое лицо |
-   | `GIGACHAT_API_B2B` | Бизнес |
-   | `GIGACHAT_API_CORP` | Корпоративный API |
-
-3. Вставьте ключ авторизации GigaChat в поле `API key`.
-
-Используйте ключ Base64 из кабинета Sber Developers. Временный `access_token` для входа не подходит.
-OpenCode сохранит ключ и scope в своём хранилище авторизации.
-
+Возьмите ключ авторизации в [Sber Developers Studio](https://developers.sber.ru/studio) и скопируйте значение `Authorization Key` как есть. Временный `access_token` не подходит.
 Если у вас отдельно Client ID и Client Secret, выполните `npm run encode-creds` в клонированном репозитории.
 Команда создаст строку `Base64(Client_ID:Client_Secret)`.
 
+Укажите ключ в `provider["GigaChat (Sberbank)"].options.credentials`, а подходящий scope — в `options.scope`:
+
+| Scope | Тип аккаунта |
+| --- | --- |
+| `GIGACHAT_API_PERS` | Физическое лицо |
+| `GIGACHAT_API_B2B` | Бизнес |
+| `GIGACHAT_API_CORP` | Корпоративный API |
+
+Ключ, уже сохранённый в хранилище OpenCode для `GigaChat (Sberbank)`, подхватывается автоматически.
+Также поддерживаются переменные окружения `GIGACHAT_CREDENTIALS` и `GIGACHAT_SCOPE`.
 Плагин проверяет OAuth при первом запросе к модели.
-Альтернатива входу: переменные `GIGACHAT_CREDENTIALS` и `GIGACHAT_SCOPE`.
 
 ### Запуск и проверка
 
 1. Откройте терминал в папке своего проекта.
-2. Запустите OpenCode:
+2. Запустите OpenCode с моделью GigaChat:
 
    ```bash
-   opencode --model "GigaChat (Sberbank)/GigaChat"
+   opencode run --model "GigaChat (Sberbank)/GigaChat-3-Lightning" "Ответь одним словом: работает"
    ```
 
-3. Отправьте запрос: «Ответь одним словом: работает».
-4. Проверьте инструмент запросом: «Покажи файлы текущего проекта».
+3. Проверьте инструмент запросом: «Покажи файлы текущего проекта».
 
-Для вывода журнала добавьте `--print-logs` к команде запуска.
+Для вывода журнала добавьте `--print-logs`.
 Если запрос завершился ошибкой, откройте [руководство по ошибкам](docs/TROUBLESHOOTING.md).
 
 ### Обновление
 
 1. Закройте OpenCode.
-2. Скачайте `gigachat-plugin.js` из [последнего релиза](https://github.com/Overman775/opencode-gigachat-plugin/releases/latest).
+2. Скачайте `gigachat-plugin.js` из [последнего релиза](https://github.com/SanYattsu/opencode-gigachat-plugin/releases/latest).
 3. Замените файл `~/.config/opencode/plugins/gigachat-plugin.js` скачанным файлом.
 4. Запустите OpenCode.
 
 Ключ и конфиг хранятся отдельно от файла плагина.
-Если вы установили ZIP из `v1.0.1`, после замены JS-файла папка `~/.config/opencode/plugins/gigachat-plugin/` больше не нужна.
-Её можно удалить. Остальные плагины сохраняйте.
 
 ## Разработка
 
@@ -143,7 +134,7 @@ OpenCode сохранит ключ и scope в своём хранилище а�
 1. Клонируйте репозиторий:
 
    ```bash
-   git clone https://github.com/Overman775/opencode-gigachat-plugin.git
+   git clone https://github.com/SanYattsu/opencode-gigachat-plugin.git
    ```
 
 2. Откройте папку репозитория:
@@ -180,29 +171,30 @@ OpenCode сохранит ключ и scope в своём хранилище а�
 
 ## Возможности и ограничения
 
-- Плагин использует один аккаунт. Ключ можно сохранить через OpenCode, в конфиге или в переменных окружения.
+- Плагин использует один аккаунт. Ключ можно задать в конфиге, использовать сохранённый ключ OpenCode или переменные окружения.
 - Если до истечения OAuth-токена осталось меньше 5 минут, следующий запрос обновляет токен. Срок возвращает сервер; обычно токен действует 30 минут.
 - Одновременные запросы используют один запрос обновления токена.
 - Плагин преобразует `tools` в `functions` и передаёт один вызов функции из сообщения.
 - Плагин загружает изображения Base64 через `/files`, затем передаёт их идентификаторы в `attachments`.
-- Плагин преобразует параметры `reasoning_effort` и `thinking` в системные инструкции. Подробнее: [параметры рассуждений](docs/MODEL-VARIANTS.md).
+- Плагин преобразует параметры `reasoning_effort` и `thinking` в системные инструкции. Подробнее: [конфигурация](docs/CONFIGURATION.md).
 - При размере отдельной текстовой части сообщения больше 400 КБ плагин выводит предупреждение. Он не уменьшает эту часть автоматически.
 
-Идентификаторы моделей: `GigaChat`, `GigaChat-2`, `GigaChat-2-Lite`, `GigaChat-Plus`, `GigaChat-Pro`, `GigaChat-2-Pro`, `GigaChat-Max`, `GigaChat-2-Max`.
+Идентификаторы моделей зависят от аккаунта; используйте список из `GET /v1/models`.
+Проверка на личном аккаунте вернула `GigaChat-2`, `GigaChat-2-Pro`, `GigaChat-2-Max`, `GigaChat-3-Lightning`, `GigaChat-3-Pro` и `GigaChat-3-Ultra`.
 Плагин заменяет `GigaChat-2-Lite` на `GigaChat-2`.
 
 Лимиты контекста, ответа и поддержку изображений задавайте по [примеру конфигурации](docs/CONFIGURATION.md).
-Для параметров рассуждений используйте [варианты моделей](docs/MODEL-VARIANTS.md).
 
 ## Сертификаты
 
 Проверка TLS включена по умолчанию.
 Плагин читает CA-бандл по заданному пути. Если файла нет, он использует встроенные сертификаты Минцифры.
+Сертификаты Russian Trusted Root CA и Sub CA можно скачать на странице [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
 
-Если нужен другой бандл, задайте путь в `options.caBundle` или `GIGACHAT_CA_BUNDLE_FILE`.
+Если нужен другой бандл, задайте абсолютный путь в `options.caBundle` или `GIGACHAT_CA_BUNDLE_FILE`.
 Для корпоративного прокси включите его CA-сертификат в бандл вместе с сертификатами Минцифры.
 
-Бандл Минцифры можно подготовить командами:
+Бандл Минцифры также можно подготовить командами:
 
 ```bash
 mkdir -p "$HOME/.config/opencode/certs"
@@ -230,19 +222,16 @@ rm "$HOME/.config/opencode/certs/root.crt" "$HOME/.config/opencode/certs/sub.crt
 
 ## Документация
 
-- [Конфигурация](docs/CONFIGURATION.md): параметры провайдера, модели и способы входа.
-- [Параметры рассуждений](docs/MODEL-VARIANTS.md): варианты модели и поля ответа.
+- [Конфигурация](docs/CONFIGURATION.md): параметры провайдера, модели, ключи, сертификаты и рассуждения.
 - [Ошибки](docs/TROUBLESHOOTING.md): причины и действия для проверки.
 - [Архитектура](docs/ARCHITECTURE.md): модули, запросы, инструменты и сборка.
-- [API](docs/GIGACHAT_API_SPEC.md): адреса, заголовки и примеры сообщений.
-- [Статья автора](docs/HABR-ARTICLE.md): опыт подключения GigaChat к OpenCode.
 
 ## Лицензия и статус проекта
 
 Лицензия: [MIT](LICENSE).
 
-Проект создан как исследовательский прототип. Дальнейшая поддержка и развитие не планируются.
-Для связи по исправлениям используйте Telegram из [профиля автора](https://github.com/Overman775).
+Этот форк добавляет поддержку OpenCode V2 и локальный прокси для актуальных версий OpenCode.
+Исходный проект создан как исследовательский прототип; для связи по исправлениям в оригинале используйте Telegram из [профиля автора](https://github.com/Overman775).
 
 При работе над преобразованием запросов и вызовами функций автор использовал решения из [ai-forever/gigachat](https://github.com/ai-forever/gigachat).
 Проект независим от Сбербанка и команды GigaChat.

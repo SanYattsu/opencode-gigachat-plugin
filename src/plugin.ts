@@ -1,15 +1,26 @@
-import type { Plugin } from "@opencode-ai/plugin";
 import { GigaCodeAuthManager } from "./gigacode/auth.js";
 import { logger } from "./gigacode/logger.js";
-import { createPluginHooks, setupGlobalFetchInterceptor } from "./plugin/index.js";
+import {
+  configureAuthManager,
+  loadProviderConfig,
+  type PluginContext,
+} from "./plugin/config.js";
+import { startLocalProxy } from "./plugin/proxy.js";
+import { setModelOutputLimits } from "./plugin/translation.js";
 
 export { isGigaProvider } from "./plugin/index.js";
 
 const authManager = new GigaCodeAuthManager();
-setupGlobalFetchInterceptor(authManager);
 
-export const GigaCodeConnectorPlugin: Plugin = async ({ client }) => {
-  logger.setClient(client);
-  logger.log("GigaCodeConnectorPlugin initialized.");
-  return createPluginHooks(authManager);
+export const GigaCodeConnectorPlugin = {
+  id: "gigachat",
+  async setup(ctx: PluginContext) {
+    const config = loadProviderConfig();
+    setModelOutputLimits(config.outputLimits);
+    const manager = await startLocalProxy(authManager);
+    await configureAuthManager(manager, ctx, config.options);
+    logger.log("GigaChat plugin initialized.");
+  },
 };
+
+export default GigaCodeConnectorPlugin;

@@ -1,8 +1,8 @@
 {
   "name": "opencode-gigachat-plugin",
-  "version": "1.0.2",
+  "version": "2.0.0",
   "private": true,
-  "description": "GigaCode / GigaChat API integration plugin for the OpenCode AI coding assistant",
+  "description": "GigaCode / GigaChat API integration plugin for OpenCode V2",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -19,7 +19,6 @@
     "form-data": "^4.0.6"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": "^1.0.0",
     "@types/node": "^20.0.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.2.2",

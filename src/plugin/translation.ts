@@ -1,5 +1,12 @@
 import { translateMessages } from "./messages.js";
 import { getToolAlias, sanitizeFunctionParameters } from "./tools.js";
+
+let configuredOutputLimits: Record<string, number> = {};
+
+export function setModelOutputLimits(limits: Record<string, number>): void {
+  configuredOutputLimits = { ...limits };
+}
+
 export async function translateOpenAiToGigaChat(
   openAiBody: any,
   token: string,
@@ -18,7 +25,11 @@ export async function translateOpenAiToGigaChat(
     stream: !!openAiBody.stream,
     temperature: openAiBody.temperature ?? 0.7,
     top_p: openAiBody.top_p ?? 1.0,
-    max_tokens: openAiBody.max_tokens ?? 1024,
+    max_tokens:
+      openAiBody.max_tokens ??
+      openAiBody.max_completion_tokens ??
+      configuredOutputLimits[modelName] ??
+      1024,
   };
 
   // Determine reasoning level

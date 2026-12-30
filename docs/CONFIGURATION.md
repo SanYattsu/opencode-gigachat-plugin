@@ -12,7 +12,7 @@ OpenCode также поддерживает конфиг в папке прое
 2. Добавьте запись `GigaChat (Sberbank)` в раздел `provider`.
 3. Сохраните остальные настройки файла.
 
-Пример содержит все модели, которые описаны в этом репозитории:
+Рабочий пример для OpenCode V2 с актуальными моделями GigaChat-3:
 
 ```json
 {
@@ -21,54 +21,26 @@ OpenCode также поддерживает конфиг в папке прое
     "GigaChat (Sberbank)": {
       "npm": "@ai-sdk/openai-compatible",
       "options": {
-        "baseURL": "https://api.gigachat.local/v1",
-        "verifySSL": true
+        "baseURL": "http://127.0.0.1:17893/v1",
+        "verifySSL": true,
+        "credentials": "YOUR_BASE64_CLIENT_ID_CLIENT_SECRET",
+        "scope": "GIGACHAT_API_PERS"
       },
       "models": {
-        "GigaChat": {
-          "name": "GigaChat Classic (Text)",
-          "limit": { "context": 32000, "output": 4096 },
-          "modalities": { "input": ["text"], "output": ["text"] }
-        },
-        "GigaChat-2": {
-          "name": "GigaChat 2 (Text)",
-          "limit": { "context": 128000, "output": 4096 },
-          "modalities": { "input": ["text"], "output": ["text"] }
-        },
-        "GigaChat-2-Lite": {
-          "name": "GigaChat 2 Lite (Alias)",
-          "limit": { "context": 128000, "output": 4096 },
-          "modalities": { "input": ["text"], "output": ["text"] }
-        },
-        "GigaChat-Plus": {
-          "name": "GigaChat Plus (Text)",
+        "GigaChat-3-Lightning": {
+          "name": "GigaChat 3 Lightning",
           "limit": { "context": 128000, "output": 8192 },
           "modalities": { "input": ["text"], "output": ["text"] }
         },
-        "GigaChat-Pro": {
-          "name": "GigaChat Pro (Multimodal)",
+        "GigaChat-3-Pro": {
+          "name": "GigaChat 3 Pro",
           "limit": { "context": 128000, "output": 8192 },
-          "modalities": { "input": ["text", "image"], "output": ["text"] }
+          "modalities": { "input": ["text"], "output": ["text"] }
         },
-        "GigaChat-2-Pro": {
-          "name": "GigaChat 2 Pro (Multimodal)",
+        "GigaChat-3-Ultra": {
+          "name": "GigaChat 3 Ultra",
           "limit": { "context": 128000, "output": 8192 },
-          "modalities": { "input": ["text", "image"], "output": ["text"] }
-        },
-        "GigaChat-Max": {
-          "name": "GigaChat Max (Multimodal)",
-          "limit": { "context": 128000, "output": 8192 },
-          "modalities": { "input": ["text", "image"], "output": ["text"] },
-          "variants": {
-            "low": { "reasoning_effort": "low" },
-            "medium": { "reasoning_effort": "medium" },
-            "high": { "reasoning_effort": "high" }
-          }
-        },
-        "GigaChat-2-Max": {
-          "name": "GigaChat 2 Max (Reasoning)",
-          "limit": { "context": 128000, "output": 8192 },
-          "modalities": { "input": ["text", "image"], "output": ["text"] },
+          "modalities": { "input": ["text"], "output": ["text"] },
           "variants": {
             "low": { "reasoning_effort": "low" },
             "medium": { "reasoning_effort": "medium" },
@@ -81,7 +53,13 @@ OpenCode также поддерживает конфиг в папке прое
 }
 ```
 
-Файл `~/.config/opencode/plugins/gigachat-plugin.js` загружается автоматически. Добавлять его npm-пакет в массив `plugin` не требуется.
+Файл `~/.config/opencode/plugins/gigachat-plugin.js` загружается автоматически.
+Добавлять его npm-пакет в массив `plugins` не требуется.
+
+Идентификаторы моделей зависят от аккаунта: список возвращает `GET /v1/models` на `https://api.giga.chat/v1`.
+На личном аккаунте доступны `GigaChat-2`, `GigaChat-2-Pro`, `GigaChat-2-Max`, `GigaChat-3-Lightning`, `GigaChat-3-Pro` и `GigaChat-3-Ultra`.
+Плагин заменяет `GigaChat-2-Lite` на `GigaChat-2`.
+Значения `limit` в примере можно скорректировать под тариф; `limit.output` используется и как запасное значение `max_tokens`, если OpenCode не передал его в запросе.
 
 ## Параметры провайдера
 
@@ -89,40 +67,37 @@ OpenCode также поддерживает конфиг в папке прое
 
 | Параметр | Назначение |
 | --- | --- |
-| `baseURL` | Базовый адрес API; для обычной установки используйте `https://api.gigachat.local/v1` |
-| `credentials` | Необязательный ключ `Base64(Client_ID:Client_Secret)`; при входе через OpenCode это поле можно пропустить |
+| `baseURL` | Адрес локального прокси плагина: `http://127.0.0.1:17893/v1` |
+| `credentials` | Необязательный ключ `Base64(Client_ID:Client_Secret)` |
 | `scope` | Scope аккаунта: `GIGACHAT_API_PERS`, `GIGACHAT_API_B2B` или `GIGACHAT_API_CORP` |
 | `verifySSL` | Проверка TLS; по умолчанию `true` |
-| `caBundle` | Путь к своему PEM-файлу с CA-сертификатами |
+| `caBundle` | Абсолютный путь к своему PEM-файлу с CA-сертификатами |
 
 `GIGACHAT_API_PERS` используется для личных аккаунтов.
 `GIGACHAT_API_B2B` используется для B2B-аккаунтов.
 `GIGACHAT_API_CORP` используется для корпоративного API.
 Выберите scope, который указан для вашего ключа в кабинете Сбера.
 
-Виртуальный адрес `https://api.gigachat.local/v1` перенаправляет запросы в `https://api.giga.chat/v1`.
-Плагин сохраняет путь и параметры URL, включая `/chat/completions`, `/files` и `/models`.
+Плагин запускает локальный OpenAI-совместимый прокси на `http://127.0.0.1:17893/v1` и отправляет запросы в `https://api.giga.chat/v1`.
+Прокси сохраняет путь и параметры URL, включая `/chat/completions`, `/files` и `/models`.
+Поле `baseURL` должно указывать на локальный прокси, иначе запросы OpenCode не попадут в плагин.
 
-Если нужен корпоративный прокси, укажите его адрес в `baseURL`.
-Например: `https://gigachat-proxy.mycompany.com/v1`.
-Плагин регистрирует хост этого адреса для перехвата запросов.
+## Ключ в конфиге
 
-Плагин также распознаёт официальные хосты и заголовок `x-opencode-provider-marker`.
-Упоминание GigaChat в пути или параметрах постороннего URL не включает перехват.
+1. Получите ключ авторизации в кабинете Sber Developers: [https://developers.sber.ru/studio](https://developers.sber.ru/studio).
+2. Скопируйте значение поля `Authorization Key` как есть в `options.credentials`.
+3. Укажите соответствующий `options.scope`.
 
-## Вход через OpenCode
+Если у вас отдельно Client ID и Client Secret, выполните в клонированном репозитории:
 
-1. Выполните команду:
+```bash
+npm run encode-creds
+```
 
-   ```bash
-   opencode providers login --provider "GigaChat (Sberbank)"
-   ```
+Команда выведет строку `Base64(Client_ID:Client_Secret)`.
 
-2. Выберите scope аккаунта.
-3. Вставьте ключ авторизации GigaChat в поле `API key`.
-
-OpenCode сохранит ключ и scope в хранилище авторизации.
-Поля `credentials` и `scope` в конфиге для этого способа не нужны.
+Ключ, уже сохранённый в хранилище OpenCode для `GigaChat (Sberbank)`, подхватывается автоматически.
+Поля `credentials` и `scope` в этом случае можно не задавать.
 Плагин проверяет OAuth при первом запросе к модели.
 
 ## Ключ в переменных окружения
@@ -135,13 +110,14 @@ export GIGACHAT_SCOPE="GIGACHAT_API_PERS"
 ```
 
 Без `GIGACHAT_SCOPE` плагин использует `GIGACHAT_API_PERS`.
-Настройки провайдера и ключ из хранилища OpenCode имеют приоритет над переменными окружения.
+Настройки провайдера и сохранённый ключ OpenCode имеют приоритет над переменными окружения.
 
 ## Сертификаты
 
 Плагин содержит сертификаты Минцифры. При обычной установке скачивать их отдельно не требуется.
+Сертификаты Russian Trusted Root CA и Sub CA можно скачать на странице [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
 
-Если нужен внешний бандл, сохраните сертификаты в PEM-файле.
+Если нужен внешний бандл, сохраните сертификаты в PEM-файле и укажите абсолютный путь в `caBundle` или `GIGACHAT_CA_BUNDLE_FILE`.
 Для пути по умолчанию объедините корневой и выпускающий сертификаты:
 
 ```bash
@@ -159,3 +135,19 @@ cat root.crt sub.crt > ~/.config/opencode/certs/russian_trusted_root_ca.pem
 Явные параметры `caBundle` и `verifySSL` в конфиге имеют приоритет над переменными окружения.
 Отключение TLS влияет на OAuth, запросы API и загрузку файлов.
 Используйте `false` только для временной диагностики. После проверки верните `true`.
+
+## Параметры рассуждений
+
+Плагин преобразует OpenAI-параметры `reasoning_effort` и `thinking` в системные инструкции GigaChat:
+
+| Параметр запроса | Действие плагина |
+| --- | --- |
+| `reasoning_effort: "high"` | Добавляет инструкцию подробного анализа |
+| `reasoning_effort: "medium"` | Добавляет инструкцию пошагового рассуждения |
+| `reasoning_effort: "low"` | Не добавляет инструкцию рассуждения |
+| `thinking.budget_tokens > 1024` | Выбирает подробный анализ |
+| `thinking.budget_tokens <= 1024` | Выбирает пошаговое рассуждение |
+
+Если в ответе GigaChat есть `reasoning_content`, плагин сохраняет его в `choices[0].message.reasoning_content` или в `choices[0].delta.reasoning_content` для SSE.
+Наличие поля зависит от модели и ответа API.
+Варианты `low`, `medium`, `high` в конфиге модели передают нужный `reasoning_effort`.

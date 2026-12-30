@@ -20,11 +20,12 @@ rl.question("Enter your Sber Studio Client ID: ", (clientId) => {
     console.log("\n--- Add these options directly into your ~/.config/opencode/opencode.json file ---");
     console.log(JSON.stringify({
       provider: {
-        gigacode: {
+        "GigaChat (Sberbank)": {
           options: {
-            baseURL: "https://api.gigachat.local/v1",
+            baseURL: "http://127.0.0.1:17893/v1",
             credentials: base64Creds,
-            scope: "GIGACHAT_API_PERS"
+            scope: "GIGACHAT_API_PERS",
+            verifySSL: true
           }
         }
       }
