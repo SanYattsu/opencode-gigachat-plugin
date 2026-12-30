@@ -271,7 +271,7 @@ describe("Global Fetch Interceptor", () => {
         {
           status,
           statusText: "Rejected",
-          headers: {},
+          headers: new AxiosHeaders({ "retry-after": "0" }),
           config: { headers: new AxiosHeaders() },
           data: Buffer.from(JSON.stringify({ message: "quota exhausted" })),
         },
@@ -293,6 +293,171 @@ describe("Global Fetch Interceptor", () => {
       expect(mockAuthManager.blockActiveAccount).toHaveBeenCalled();
     },
   );
+
+  it("retries chat requests after HTTP 429 and succeeds", async () => {
+    mockAuthManager.blockActiveAccount.mockClear();
+    const rateLimit = new AxiosError(
+      "Request failed",
+      "ERR_BAD_RESPONSE",
+      undefined,
+      undefined,
+      {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: new AxiosHeaders({ "retry-after": "0" }),
+        config: { headers: new AxiosHeaders() },
+        data: Buffer.from(JSON.stringify({ message: "rate limited" })),
+      },
+    );
+    const post = vi
+      .spyOn(axios, "post")
+      .mockRejectedValueOnce(rateLimit)
+      .mockResolvedValueOnce({
+        data: { choices: [{ message: { content: "recovered" } }] },
+      } as any);
+    setupGlobalFetchInterceptor(mockAuthManager);
+    const response = await fetch(
+      "https://api.gigachat.local/v1/chat/completions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          model: "GigaChat-3-Lightning",
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).choices[0].message.content).toBe(
+      "recovered",
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(mockAuthManager.blockActiveAccount).not.toHaveBeenCalled();
+  });
+
+  it("stops after bounded retries when HTTP 429 persists", async () => {
+    mockAuthManager.blockActiveAccount.mockClear();
+    const rateLimit = new AxiosError(
+      "Request failed",
+      "ERR_BAD_RESPONSE",
+      undefined,
+      undefined,
+      {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: new AxiosHeaders({ "retry-after": "0" }),
+        config: { headers: new AxiosHeaders() },
+        data: Buffer.from(JSON.stringify({ message: "rate limited" })),
+      },
+    );
+    const post = vi.spyOn(axios, "post").mockRejectedValue(rateLimit);
+    setupGlobalFetchInterceptor(mockAuthManager);
+    const response = await fetch(
+      "https://api.gigachat.local/v1/chat/completions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          model: "GigaChat-3-Lightning",
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      },
+    );
+    expect(response.status).toBe(429);
+    expect(post).toHaveBeenCalledTimes(4);
+    expect(mockAuthManager.blockActiveAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("serializes concurrent chat requests for a personal account", async () => {
+    let callCount = 0;
+    let active = 0;
+    let maxActive = 0;
+    let releaseFirst!: () => void;
+    const post = vi.spyOn(axios, "post").mockImplementation(async () => {
+      callCount++;
+      const current = callCount;
+      active++;
+      maxActive = Math.max(maxActive, active);
+      if (current === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirst = () => {
+            active--;
+            resolve();
+          };
+        });
+      } else {
+        active--;
+      }
+      return {
+        data: { choices: [{ message: { content: `response-${current}` } }] },
+      } as any;
+    });
+    setupGlobalFetchInterceptor(mockAuthManager);
+    const first = fetch("https://api.gigachat.local/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "GigaChat-3-Lightning",
+        messages: [{ role: "user", content: "one" }],
+      }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(post).toHaveBeenCalledTimes(1);
+    const second = fetch("https://api.gigachat.local/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "GigaChat-3-Lightning",
+        messages: [{ role: "user", content: "two" }],
+      }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(post).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    const [firstResponse, secondResponse] = await Promise.all([first, second]);
+    expect(firstResponse.status).toBe(200);
+    expect(secondResponse.status).toBe(200);
+    expect(maxActive).toBe(1);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds the request slot until a streamed response ends", async () => {
+    const stream = new Readable({ read() {} });
+    let callCount = 0;
+    const post = vi.spyOn(axios, "post").mockImplementation(async () => {
+      callCount++;
+      if (callCount === 1) return { data: stream } as any;
+      return {
+        data: { choices: [{ message: { content: "second" } }] },
+      } as any;
+    });
+    setupGlobalFetchInterceptor(mockAuthManager);
+    const first = await fetch(
+      "https://api.gigachat.local/v1/chat/completions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          model: "GigaChat-3-Lightning",
+          stream: true,
+          messages: [{ role: "user", content: "one" }],
+        }),
+      },
+    );
+    expect(first.status).toBe(200);
+    const second = fetch("https://api.gigachat.local/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "GigaChat-3-Lightning",
+        messages: [{ role: "user", content: "two" }],
+      }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(post).toHaveBeenCalledTimes(1);
+    stream.push(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+    );
+    stream.push(null);
+    await first.text();
+    const secondResponse = await second;
+    expect(secondResponse.status).toBe(200);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
 
   it("allows frozen marker headers to be reused and forwards custom client headers", async () => {
     const post = vi

@@ -46,9 +46,13 @@ export function createFetchInterceptor(
       if (!headers.has("content-type") && body?.headers.has("content-type")) {
         headers.set("content-type", body.headers.get("content-type")!);
       }
-      const { token } = await withAbort(authManager.getAccessToken(), signal);
+      const { token, account } = await withAbort(
+        authManager.getAccessToken(),
+        signal,
+      );
       const settings = {
         token,
+        scope: account.scope,
         verifySsl: authManager.getVerifySsl(),
         caBundle: authManager.getCaBundle(),
         headers,
