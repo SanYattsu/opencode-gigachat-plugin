@@ -6,6 +6,7 @@ import {
   registerGigaEndpoint,
   getToolAlias,
 } from "./request.js";
+import { setMaxConcurrentRequests } from "./transport.js";
 
 describe("Global Fetch Interceptor", () => {
   let originalFetch: typeof fetch;
@@ -415,6 +416,81 @@ describe("Global Fetch Interceptor", () => {
     expect(secondResponse.status).toBe(200);
     expect(maxActive).toBe(1);
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("honors GIGACHAT_MAX_CONCURRENT_REQUESTS override", async () => {
+    process.env.GIGACHAT_MAX_CONCURRENT_REQUESTS = "2";
+    try {
+      let callCount = 0;
+      const releases: Array<() => void> = [];
+      const post = vi.spyOn(axios, "post").mockImplementation(async () => {
+        callCount++;
+        const current = callCount;
+        await new Promise<void>((resolve) => {
+          releases[current] = resolve;
+        });
+        return {
+          data: { choices: [{ message: { content: `response-${current}` } }] },
+        } as any;
+      });
+      setupGlobalFetchInterceptor(mockAuthManager);
+      const makeRequest = (content: string) =>
+        fetch("https://api.gigachat.local/v1/chat/completions", {
+          method: "POST",
+          body: JSON.stringify({
+            model: "GigaChat-3-Lightning",
+            messages: [{ role: "user", content }],
+          }),
+        });
+      const first = makeRequest("one");
+      const second = makeRequest("two");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(post).toHaveBeenCalledTimes(2);
+      releases[1]?.();
+      releases[2]?.();
+      const responses = await Promise.all([first, second]);
+      expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    } finally {
+      delete process.env.GIGACHAT_MAX_CONCURRENT_REQUESTS;
+    }
+  });
+
+  it("uses maxConcurrentRequests configured in provider options", async () => {
+    setMaxConcurrentRequests(2);
+    delete process.env.GIGACHAT_MAX_CONCURRENT_REQUESTS;
+    try {
+      let callCount = 0;
+      const releases: Array<() => void> = [];
+      const post = vi.spyOn(axios, "post").mockImplementation(async () => {
+        callCount++;
+        const current = callCount;
+        await new Promise<void>((resolve) => {
+          releases[current] = resolve;
+        });
+        return {
+          data: { choices: [{ message: { content: `response-${current}` } }] },
+        } as any;
+      });
+      setupGlobalFetchInterceptor(mockAuthManager);
+      const makeRequest = (content: string) =>
+        fetch("https://api.gigachat.local/v1/chat/completions", {
+          method: "POST",
+          body: JSON.stringify({
+            model: "GigaChat-3-Lightning",
+            messages: [{ role: "user", content }],
+          }),
+        });
+      const first = makeRequest("one");
+      const second = makeRequest("two");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(post).toHaveBeenCalledTimes(2);
+      releases[1]?.();
+      releases[2]?.();
+      const responses = await Promise.all([first, second]);
+      expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    } finally {
+      setMaxConcurrentRequests(undefined);
+    }
   });
 
   it("holds the request slot until a streamed response ends", async () => {

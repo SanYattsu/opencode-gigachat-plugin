@@ -22,7 +22,8 @@ OpenCode также поддерживает конфиг в папке прое
       "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "http://127.0.0.1:17893/v1",
-        "verifySSL": true
+        "verifySSL": true,
+        "maxConcurrentRequests": 1
       },
       "models": {
         "GigaChat-3-Lightning": {
@@ -68,6 +69,7 @@ OpenCode также поддерживает конфиг в папке прое
 | `baseURL` | Адрес локального прокси плагина: `http://127.0.0.1:17893/v1` |
 | `verifySSL` | Проверка TLS; по умолчанию `true` |
 | `caBundle` | Абсолютный путь к своему PEM-файлу с CA-сертификатами |
+| `maxConcurrentRequests` | Максимум одновременных запросов: по умолчанию `1` для PERS, `10` для B2B/CORP |
 
 Не указывайте `credentials` и `scope` в `options`: они ломают подключение. Ключ добавляется через `/connect` и хранится в OpenCode.
 
@@ -75,6 +77,7 @@ OpenCode также поддерживает конфиг в папке прое
 `GIGACHAT_API_B2B` используется для B2B-аккаунтов.
 `GIGACHAT_API_CORP` используется для корпоративного API.
 Scope по умолчанию — `GIGACHAT_API_PERS`; для B2B и корпоративного API задайте `GIGACHAT_SCOPE`.
+Для аккаунтов B2B и CORP лимит одновременных запросов — 10. При необходимости его можно явно задать в `options.maxConcurrentRequests`; переменная окружения `GIGACHAT_MAX_CONCURRENT_REQUESTS` используется как запасной вариант.
 
 Плагин запускает локальный OpenAI-совместимый прокси на `http://127.0.0.1:17893/v1` и отправляет запросы в `https://api.giga.chat/v1`.
 Прокси сохраняет путь и параметры URL, включая `/chat/completions`, `/files` и `/models`.
@@ -123,6 +126,7 @@ cat root.crt sub.crt > ~/.config/opencode/certs/russian_trusted_root_ca.pem
 | --- | --- |
 | `GIGACHAT_CA_BUNDLE_FILE` | Путь к своему PEM-бандлу |
 | `GIGACHAT_VERIFY_SSL` | Проверка TLS; значение `false` отключает её |
+| `GIGACHAT_MAX_CONCURRENT_REQUESTS` | Максимум одновременных запросов: `1` для PERS, `10` для B2B/CORP |
 
 Явные параметры `caBundle` и `verifySSL` в конфиге имеют приоритет над переменными окружения.
 Отключение TLS влияет на OAuth, запросы API и загрузку файлов.

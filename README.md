@@ -64,7 +64,8 @@ OpenCode загружает его при запуске.
       "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "http://127.0.0.1:17893/v1",
-        "verifySSL": true
+        "verifySSL": true,
+        "maxConcurrentRequests": 1
       },
       "models": {
         "GigaChat-3-Lightning": {
@@ -99,6 +100,7 @@ OpenCode загружает его при запуске.
 Прокси отправляет запросы в `https://api.giga.chat/v1`, поэтому `baseURL` должен указывать на локальный адрес.
 Не указывайте `credentials` и `scope` в `options`: ключ добавляется через `/connect` и хранится в OpenCode.
 Если эти поля уже есть в конфиге, удалите их.
+`maxConcurrentRequests` задаёт максимум одновременных запросов к GigaChat: `1` для личного аккаунта, `10` для B2B/CORP.
 
 Полный список моделей и параметры провайдера: [конфигурация](docs/CONFIGURATION.md).
 
@@ -237,6 +239,7 @@ rm "$HOME/.config/opencode/certs/root.crt" "$HOME/.config/opencode/certs/sub.crt
 | `GIGACHAT_SCOPE` | `GIGACHAT_API_PERS` | Scope ключа из переменной окружения |
 | `GIGACHAT_CA_BUNDLE_FILE` | `~/.config/opencode/certs/russian_trusted_root_ca.pem` | Путь к CA-бандлу |
 | `GIGACHAT_VERIFY_SSL` | `true` | Проверка TLS; `false` только для диагностики |
+| `GIGACHAT_MAX_CONCURRENT_REQUESTS` | `1` для PERS, `10` для B2B/CORP | Максимум одновременных запросов к GigaChat |
 
 ## Документация
 

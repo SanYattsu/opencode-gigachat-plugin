@@ -23,6 +23,7 @@ interface ProviderConfigEntry {
 export interface ProviderConfig {
   options: Record<string, unknown>;
   outputLimits: Record<string, number>;
+  maxConcurrentRequests?: number;
 }
 
 export interface PluginContext {
@@ -57,7 +58,23 @@ export function loadProviderConfig(
         outputLimits[modelID] = output;
       }
     }
-    return { options: entry.options || {}, outputLimits };
+    const options = entry.options || {};
+    const rawConcurrency = options.maxConcurrentRequests;
+    let maxConcurrentRequests: number | undefined;
+    if (rawConcurrency !== undefined) {
+      if (
+        typeof rawConcurrency === "number" &&
+        Number.isInteger(rawConcurrency) &&
+        rawConcurrency > 0
+      ) {
+        maxConcurrentRequests = rawConcurrency;
+      } else {
+        logger.warn(
+          "Invalid provider options.maxConcurrentRequests; using account default.",
+        );
+      }
+    }
+    return { options, outputLimits, maxConcurrentRequests };
   } catch (error) {
     logger.warn(
       "Failed to read OpenCode provider options:",
@@ -90,7 +107,9 @@ export async function configureAuthManager(
           resolved.key
         ) {
           const scope =
-            typeof options.scope === "string" ? options.scope : undefined;
+            typeof options.scope === "string"
+              ? options.scope
+              : process.env.GIGACHAT_SCOPE;
           authManager.setCredentials(resolved.key, scope);
         }
       }

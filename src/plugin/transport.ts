@@ -21,7 +21,27 @@ const MAX_RATE_LIMIT_RETRIES = 3;
 const BASE_RETRY_DELAY_MS = 1000;
 const MAX_RETRY_DELAY_MS = 30000;
 
+let configuredMaxConcurrentRequests: number | undefined;
+
+export function setMaxConcurrentRequests(limit: number | undefined): void {
+  configuredMaxConcurrentRequests =
+    typeof limit === "number" && Number.isInteger(limit) && limit > 0
+      ? limit
+      : undefined;
+}
+
 function concurrencyLimit(scope?: string): number {
+  if (configuredMaxConcurrentRequests !== undefined) {
+    return configuredMaxConcurrentRequests;
+  }
+  const configured = process.env.GIGACHAT_MAX_CONCURRENT_REQUESTS;
+  if (configured !== undefined && configured.trim() !== "") {
+    const parsed = Number(configured);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    logger.warn(
+      `Invalid GIGACHAT_MAX_CONCURRENT_REQUESTS: ${configured}; using account default.`,
+    );
+  }
   return scope === "GIGACHAT_API_B2B" || scope === "GIGACHAT_API_CORP"
     ? 10
     : 1;

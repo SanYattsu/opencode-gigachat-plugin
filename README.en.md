@@ -64,7 +64,8 @@ Working configuration:
       "npm": "@ai-sdk/openai-compatible",
       "options": {
         "baseURL": "http://127.0.0.1:17893/v1",
-        "verifySSL": true
+        "verifySSL": true,
+        "maxConcurrentRequests": 1
       },
       "models": {
         "GigaChat-3-Lightning": {
@@ -99,6 +100,7 @@ If the file contains other settings, keep them. Add only the provider entry.
 The proxy sends requests to `https://api.giga.chat/v1`, so keep `baseURL` on the local address.
 Do not put `credentials` or `scope` in `options`: the key is added through `/connect` and stored by OpenCode.
 If those fields are already in the config, remove them.
+`maxConcurrentRequests` sets the maximum concurrent GigaChat requests: `1` for personal accounts, `10` for B2B/CORP.
 
 For all model entries and provider options, see [Configuration](docs/CONFIGURATION.md).
 
@@ -237,6 +239,7 @@ Provider settings and the stored OpenCode key take precedence over environment v
 | `GIGACHAT_SCOPE` | `GIGACHAT_API_PERS` | Scope for the environment key |
 | `GIGACHAT_CA_BUNDLE_FILE` | `~/.config/opencode/certs/russian_trusted_root_ca.pem` | CA bundle path |
 | `GIGACHAT_VERIFY_SSL` | `true` | TLS verification; `false` only for diagnostics |
+| `GIGACHAT_MAX_CONCURRENT_REQUESTS` | `1` for PERS, `10` for B2B/CORP | Maximum concurrent GigaChat requests |
 
 ## Documentation
 
