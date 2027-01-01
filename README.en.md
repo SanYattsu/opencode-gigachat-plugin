@@ -12,16 +12,16 @@ It converts requests and responses between OpenAI and GigaChat API v1 formats.
 
 The plugin starts a local OpenAI-compatible proxy on `127.0.0.1:17893`, converts requests to GigaChat API v1, obtains OAuth tokens, and verifies TLS certificates for requests to Sber.
 
-> This is a fork for OpenCode V2. The original `v1.0.2` plugin targets OpenCode V1 and does not load in OpenCode 2.x.
+> This plugin targets OpenCode V2. The original `v1.0.2` plugin targets OpenCode V1 and does not load in OpenCode 2.x.
 
-## Fork differences
+## Features
 
-- OpenCode V2 plugin API support (`id` + `setup(ctx)`) instead of V1 hooks and `globalThis.fetch` patching.
-- Local OpenAI-compatible proxy on `127.0.0.1:17893`.
-- Current GigaChat 3 models (`GigaChat-3-Lightning`, `GigaChat-3-Pro`, `GigaChat-3-Ultra`) in the configuration examples.
-- Credentials use the `Authorization Key` from [Sber Developers Studio](https://developers.sber.ru/studio).
-- `max_tokens` falls back to the selected model's `limit.output` when OpenCode does not send it.
-- Certificates can be downloaded from [https://www.gosuslugi.ru/landing/crt](https://www.gosuslugi.ru/landing/crt).
+- Works with OpenCode V2 tools, including MCP through Code Mode: the plugin guides the model to search tools by namespace and check signatures, and validates tool names and arguments. Tested with `grafana-mcp`.
+- Limits concurrent GigaChat requests to `1` for personal accounts and `10` for B2B/CORP. The queue reduces `429` errors, and `settings.maxConcurrentRequests` sets the limit explicitly.
+- Local OpenAI-compatible proxy on `127.0.0.1:17893`, authenticated through the OpenCode V2 `http.request` hook. Direct requests without a token return `401`.
+- Native OpenCode V2 config format (`providers`/`settings`, `opencode.jsonc`) with legacy `provider`/`options` support.
+- OAuth token caching and refresh, embedded Russian Ministry CA certificates, image uploads through `/files`, and streaming/tool-call translation.
+- Retries on `429` honoring `Retry-After` and client cancellation.
 
 ## Installation and Build
 
@@ -107,6 +107,7 @@ For all model entries and provider options, see [Configuration](docs/CONFIGURATI
 
 Model IDs depend on the models available to your account from `GET /v1/models`.
 The configuration above lists `GigaChat-3-Lightning`, `GigaChat-3-Pro`, and `GigaChat-3-Ultra`, the current models available to personal accounts.
+Check [Sber Developers Studio](https://developers.sber.ru/studio) and `GET /v1/models` for current models, context limits, and pricing.
 The plugin maps `GigaChat-2-Lite` to `GigaChat-2`; the legacy `GigaChat` ID is not available to every account.
 `limit.output` is also used as the fallback `max_tokens` value when OpenCode does not send one.
 
@@ -190,14 +191,12 @@ You need Node.js 18 or later to build it from source.
 
 Builds and updates replace changes to generated files.
 
-## Features and limits
+## Limits and notes
 
 - The plugin uses one account. The key is stored in OpenCode through `/connect` or set through `GIGACHAT_CREDENTIALS`.
 - If the OAuth token expires in less than 5 minutes, the next request refreshes it. The server supplies the expiration time; tokens normally last 30 minutes.
 - Concurrent requests share one token refresh request.
-- The plugin converts `tools` to `functions` and sends one function call from a message.
-- The plugin uploads Base64 images through `/files`, then sends their IDs in `attachments`.
-- The plugin converts `reasoning_effort` and `thinking` to system instructions. See [Configuration](docs/CONFIGURATION.md).
+- In MCP/Code Mode the plugin guides the model and validates tool calls, but the final choice of tool and arguments remains with the model.
 - The plugin shows a warning for each text part larger than 400 KB. It does not reduce the size of that part.
 
 Model IDs depend on your account; use the IDs returned by `GET /v1/models`.
@@ -252,9 +251,8 @@ Provider settings and the stored OpenCode key take precedence over environment v
 
 License: [MIT](LICENSE).
 
-This fork adds OpenCode V2 support and the local proxy for current OpenCode releases.
-The original project is a research prototype; for upstream fixes, contact the author through Telegram in the [GitHub profile](https://github.com/Overman775).
-
-The author used designs from [ai-forever/gigachat](https://github.com/ai-forever/gigachat) for request conversion and function calls.
+This repository maintains the GigaChat plugin for OpenCode V2: the local proxy, MCP/Code Mode support, request concurrency limiting, and current configuration.
+The project is based on the original OpenCode GigaChat plugin and is maintained independently.
+Request conversion and function-call handling draw on ideas from [ai-forever/gigachat](https://github.com/ai-forever/gigachat).
 The project is independent of Sberbank and the GigaChat team.
 “GigaChat”, “GigaCode”, and “Sber” are registered trademarks of PJSC Sberbank.
